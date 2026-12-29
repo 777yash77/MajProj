@@ -41,15 +41,14 @@ public class RankingService {
         List<UUID> allTeamIds = jdbc.queryForList("SELECT id FROM teams", UUID.class);
         Map<UUID, Integer> currentElo = new HashMap<>();
         Map<UUID, int[]> stats = new HashMap<>(); // [played, wins, draws, losses, friendly, ranked, last30d]
-        Map<UUID, List<Double>> seasonRecent = new HashMap<>();
-        Map<UUID, List<Integer>> seasonOppPre = new HashMap<>();
+        record SeasonTeam(UUID season, UUID team) {}
+        Map<SeasonTeam, List<Double>> seasonRecent = new HashMap<>();
+        Map<SeasonTeam, List<Integer>> seasonOppPre = new HashMap<>();
         Map<UUID, List<Integer>> eloHistoryDeltas = new HashMap<>();
 
         for (UUID tid : allTeamIds) {
             currentElo.put(tid, seedElo);
             stats.put(tid, new int[7]);
-            seasonRecent.put(tid, new ArrayList<>());
-            seasonOppPre.put(tid, new ArrayList<>());
             eloHistoryDeltas.put(tid, new ArrayList<>());
         }
 
@@ -61,7 +60,9 @@ public class RankingService {
         Instant thirtyDaysAgo = now.minusSeconds(30 * 86400L);
         var fixtures = jdbc.query(
                 "SELECT id, season_id, home_team_id, away_team_id, match_mode, assigned_by_system, home_score, away_score, start_at, status " +
-                "FROM fixtures WHERE status = 'VERIFIED' AND match_mode IN ('RANKED', 'FRIENDLY') ORDER BY start_at ASC, id ASC",
+                "FROM fixtures f WHERE status='VERIFIED' AND NOT f.is_synthetic AND (match_mode='FRIENDLY' OR (match_mode='RANKED' AND assigned_by_system)) " +
+                "AND EXISTS(SELECT 1 FROM teams h JOIN teams a ON a.id=f.away_team_id WHERE h.id=f.home_team_id " +
+                "AND h.sport_format_id=f.sport_format_id AND a.sport_format_id=f.sport_format_id) ORDER BY start_at ASC,id ASC",
                 (rs, i) -> new Object[]{
                         SqlUuid.get(rs, "id"),
                         SqlUuid.get(rs, "season_id"),
@@ -110,10 +111,10 @@ public class RankingService {
                 currentElo.put(awayId, outcome.awayPost());
                 eloHistoryDeltas.get(homeId).add(outcome.homeDelta());
                 eloHistoryDeltas.get(awayId).add(outcome.awayDelta());
-                seasonRecent.get(homeId).add(homeActual);
-                seasonRecent.get(awayId).add(1.0 - homeActual);
-                seasonOppPre.get(homeId).add(aPre);
-                seasonOppPre.get(awayId).add(hPre);
+                seasonRecent.computeIfAbsent(new SeasonTeam(seasonId,homeId),ignored -> new ArrayList<>()).add(homeActual);
+                seasonRecent.computeIfAbsent(new SeasonTeam(seasonId,awayId),ignored -> new ArrayList<>()).add(1.0 - homeActual);
+                seasonOppPre.computeIfAbsent(new SeasonTeam(seasonId,homeId),ignored -> new ArrayList<>()).add(aPre);
+                seasonOppPre.computeIfAbsent(new SeasonTeam(seasonId,awayId),ignored -> new ArrayList<>()).add(hPre);
 
                 jdbc.update(
                         "INSERT IGNORE INTO team_rating_events (id, team_id, fixture_id, season_id, replay_version, pre_rating, opponent_team_id, opponent_pre_rating, actual_score, expected_score, k_factor, rating_delta, post_rating, created_at) " +
@@ -165,13 +166,13 @@ public class RankingService {
             int minProvisional = (Integer) sea[3];
             int availWindows = Math.max(1, (Integer) sea[4]);
             List<UUID> seasonTeams = jdbc.queryForList(
-                    "SELECT id FROM teams WHERE district_id = ? AND sport_format_id = ? AND status = 'ACTIVE'",
+                    "SELECT id FROM teams WHERE district_id = ? AND sport_format_id = ? AND status = 'ACTIVE' AND NOT is_synthetic",
                     UUID.class, districtId, formatId);
 
             // Compute opponent average pre-match Elo percentile
             Map<UUID, Double> avgOppElo = new HashMap<>();
             for (UUID tid : seasonTeams) {
-                List<Integer> opps = seasonOppPre.getOrDefault(tid, List.of());
+                List<Integer> opps = seasonOppPre.getOrDefault(new SeasonTeam(seasonId,tid), List.of());
                 avgOppElo.put(tid, opps.isEmpty() ? (double) seedElo : opps.stream().mapToInt(Integer::intValue).average().orElse(seedElo));
             }
             List<Double> sortedOpps = avgOppElo.values().stream().sorted().toList();
@@ -179,7 +180,7 @@ public class RankingService {
             record Row(UUID teamId, int verified, int w, int d, int l, double adj, double oppPct, double rec5, double act, double score, String tier, boolean prov) {}
             List<Row> rows = new ArrayList<>();
             for (UUID tid : seasonTeams) {
-                List<Double> recent = seasonRecent.getOrDefault(tid, List.of());
+                List<Double> recent = seasonRecent.getOrDefault(new SeasonTeam(seasonId,tid), List.of());
                 int w = (int) recent.stream().filter(x -> x == 1.0).count();
                 int d = (int) recent.stream().filter(x -> x == 0.5).count();
                 int l = (int) recent.stream().filter(x -> x == 0.0).count();

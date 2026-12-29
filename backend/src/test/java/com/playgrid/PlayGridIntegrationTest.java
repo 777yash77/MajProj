@@ -571,10 +571,10 @@ class PlayGridIntegrationTest {
         runAs(capA, Set.of("PLAYER"), () -> {
             matchController.checkIn(rankedFix, new MatchController.CheckInRequest(teamA.getId(), codeHolder[0], false, null));
             assertThrows(ApiException.class, () -> matchController.checkIn(rankedFix, new MatchController.CheckInRequest(teamA.getId(), codeHolder[0], false, null)));
-            matchController.submitScore(rankedFix, new MatchController.SubmitScoreRequest(teamA.getId(), 3, 1, "A view"));
+            matchController.submitScore(rankedFix, new MatchController.SubmitScoreRequest(teamA.getId(), 3, 1, "A view",List.of(capA)));
         });
         runAs(capB, Set.of("PLAYER"), () -> {
-            var res = matchController.submitScore(rankedFix, new MatchController.SubmitScoreRequest(teamB.getId(), 1, 2, "B view"));
+            var res = matchController.submitScore(rankedFix, new MatchController.SubmitScoreRequest(teamB.getId(), 1, 2, "B view",List.of(capA)));
             assertEquals("DISPUTED", res.get("status"));
         });
         runAs(mod, Set.of("PLAYER", "MODERATOR"), () -> {
@@ -754,6 +754,27 @@ class PlayGridIntegrationTest {
         prep.checkIn(id,sub,new Location(11.02,77.0,6.0,Instant.now(),2),null);
         prep.act(id,a,"start",2);
         assertEquals("IN_PROGRESS",prep.detail(id,b).get("status"));
+        var played = new java.util.ArrayList<>(players.subList(0,16));
+        played.remove(players.get(7)); // checked in, replaced and never played
+        played.add(sub);
+        runAs(a,Set.of("PLAYER"),()->{
+            assertThrows(ApiException.class,()->matchController.submitScore(id,new MatchController.SubmitScoreRequest(h,48,40,null)));
+            assertThrows(ApiException.class,()->matchController.submitScore(id,new MatchController.SubmitScoreRequest(h,48,40,null,List.of(a,b,owner))));
+            var scoreReport = new MatchController.SubmitScoreRequest(h,48,40,null,played);
+            assertEquals("RESULT_PENDING",matchController.submitScore(id,scoreReport).get("status"));
+            assertEquals("RESULT_PENDING",matchController.submitScore(id,scoreReport).get("status"));
+            assertThrows(ApiException.class,()->matchController.submitScore(id,new MatchController.SubmitScoreRequest(h,49,40,null,played)));
+        });
+        assertEquals(0,jdbc.queryForObject("SELECT COUNT(*) FROM fixture_participants WHERE fixture_id=?",Integer.class,id));
+        java.util.Collections.reverse(played);
+        runAs(b,Set.of("PLAYER"),()->{
+            var scoreReport = new MatchController.SubmitScoreRequest(v,48,40,null,played);
+            assertEquals("VERIFIED",matchController.submitScore(id,scoreReport).get("status"));
+            assertThrows(ApiException.class,()->matchController.submitScore(id,scoreReport));
+        });
+        assertEquals(16,jdbc.queryForObject("SELECT COUNT(*) FROM fixture_participants WHERE fixture_id=?",Integer.class,id));
+        assertEquals(0,jdbc.queryForObject("SELECT COUNT(*) FROM fixture_participants WHERE user_id=?",Integer.class,players.get(7)));
+        assertEquals(1,jdbc.queryForObject("SELECT appearances FROM verified_player_stats WHERE user_id=?",Integer.class,sub));
         runAs(a,Set.of("PLAYER"),()->{
             UUID post=(UUID)social.create(new com.playgrid.social.api.SocialController.CreatePostRequest(
                     h,null,district,"CRICKET","DISTRICT","UPDATE","#innings "+id,null,null,null)).getBody().get("id");

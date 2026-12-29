@@ -176,9 +176,9 @@ public class PlayerController {
                     "createdAt", r.getTimestamp("created_at").toInstant().toString()), userId);
         var matches = !isSelf && !profile.isShowStatsPublic() ? List.of() : jdbc.query("""
                 SELECT f.id, f.fixture_ref, ht.name AS home_name, at.name AS away_name, f.home_score, f.away_score, f.status, f.start_at
-                FROM fixture_attendance fa JOIN fixtures f ON f.id=fa.fixture_id
+                FROM fixture_participants fa JOIN fixtures f ON f.id=fa.fixture_id
                 JOIN teams ht ON ht.id=f.home_team_id JOIN teams at ON at.id=f.away_team_id
-                WHERE fa.user_id=? ORDER BY f.start_at DESC LIMIT 12
+                WHERE fa.user_id=? AND f.status='VERIFIED' AND fa.source='MUTUAL' ORDER BY f.start_at DESC LIMIT 12
                 """, (r, i) -> Map.<String, Object>of(
                     "id", com.playgrid.shared.db.SqlUuid.get(r, "id"),
                     "fixtureRef", r.getString("fixture_ref"),

@@ -149,6 +149,7 @@ class Preparation extends ConsumerStatefulWidget {
 class _Preparation extends ConsumerState<Preparation> {
   bool scanning = false;
   String homeScore = '', awayScore = '';
+  final played = <String>{};
   @override
   Widget build(BuildContext context) {
     final f = widget.fixture,
@@ -244,21 +245,38 @@ class _Preparation extends ConsumerState<Preparation> {
               ],
               if (status == 'READY_TO_START' && managed.isNotEmpty)
                 action('Start match', 'start'),
-              if (['IN_PROGRESS', 'RESULT_PENDING'].contains(status) &&
-                  managed.isNotEmpty) ...[
-                Field('Home score', homeScore, (v) => homeScore = v,
-                    numeric: true),
-                Field('Away score', awayScore, (v) => awayScore = v,
-                    numeric: true),
-                ActionButton('Submit score', (api) async {
+              if (status == 'RESULT_PENDING' && p['submitted'] != null)
+                const Text('Report submitted. Waiting for the other team.'),
+              if ((['IN_PROGRESS', 'RESULT_PENDING'].contains(status) && p['submitted'] == null ||
+                  p['participantDispute'] == true) && managed.length == 1) ...[
+                const Text('Who played?',style:TextStyle(fontWeight:FontWeight.bold)),
+                Text(p['participantDispute'] == true
+                    ? 'The lists differ. Confirm both teams again. Scores stay locked for review.'
+                    : 'Select players from both sides. Leave unused substitutes unchecked.'),
+                for (final side in ['home','away']) ...[
+                  Text(f['${side}TeamName']),
+                  for (final person in rows(p['eligible']).where((e)=>e['teamId']==f['${side}TeamId']))
+                    CheckboxListTile(
+                      title: Text("${person['name']}${person['substitute']==true ? ' · Sub' : ''}"),
+                      value: played.contains(person['userId']),
+                      onChanged: (v)=>setState((){
+                          if (v==true) {played.add(person['userId']);} else {played.remove(person['userId']);}
+                      }))
+                ],
+                if(p['submitted']==null)...[
+                  Field('Home score', homeScore, (v) => homeScore = v,numeric:true),
+                  Field('Away score', awayScore, (v) => awayScore = v,numeric:true),
+                ],
+                ActionButton('Confirm result & participants', (api) async {
                   FocusScope.of(context).unfocus();
-                  final hs = int.tryParse(homeScore.trim());
-                  final aw = int.tryParse(awayScore.trim());
+                  final hs = p['submitted']?['homeScore'] ?? int.tryParse(homeScore.trim());
+                  final aw = p['submitted']?['awayScore'] ?? int.tryParse(awayScore.trim());
                   if (hs == null || aw == null || hs < 0 || aw < 0) {
                     return 'Enter valid non-negative scores for both teams.';
                   }
                   await api.post("/fixtures/${f['id']}/scores", body: {
                     'teamId': managed.first,
+                    'playedUserIds': played.toList(),
                     'homeScore': hs,
                     'awayScore': aw
                   });

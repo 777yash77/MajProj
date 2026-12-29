@@ -30,9 +30,11 @@ public class PreparationService {
     private final LiveUpdates live;
     private final NotificationService inbox;
     private final Clock clock;
+    private final ParticipationService participation;
 
     public PreparationService(JdbcTemplate db, TeamService teams, VenueAccessService venues,
-                              AuditService audit, LiveUpdates live, NotificationService inbox, Clock clock) {
+                              AuditService audit, LiveUpdates live, NotificationService inbox, Clock clock, ParticipationService participation) {
+        this.participation = participation;
         this.db = db;
         this.teams = teams;
         this.venues = venues;
@@ -339,6 +341,12 @@ public class PreparationService {
                 LEFT JOIN bookings b ON b.id=f.booking_id WHERE f.id=?
                 """,id));
         result.put("managed",managed);
+        if (managed.size()==1 && Set.of("IN_PROGRESS","RESULT_PENDING","DISPUTED","CHECK_IN_OPEN").contains(g.status)) {
+            result.put("eligible",participation.eligible(id));
+            result.put("participantDispute","DISPUTED".equals(g.status) && participation.disagree(id));
+            var own = db.queryForList("SELECT home_score AS homeScore,away_score AS awayScore FROM score_submissions WHERE fixture_id=? AND team_id=?",id,managed.get(0));
+            if (!own.isEmpty()) result.put("submitted",own.get(0));
+        }
         result.put("canAssist",manager && managed.isEmpty());
         result.put("windowOpen",g.open(clock.instant()));
         result.put("startAt",g.start);

@@ -1,6 +1,7 @@
 package com.playgrid.match.api;
 
 import com.playgrid.ranking.application.RankingService;
+import com.playgrid.match.application.ParticipationService;
 import com.playgrid.shared.audit.AuditService;
 import com.playgrid.shared.db.SqlUuid;
 import com.playgrid.shared.error.ApiException;
@@ -40,6 +41,7 @@ public class MatchController {
     private final VenueAccessService venueAccess;
     private final SportFormatRepository formatRepo;
     private final RankingService rankingService;
+    private final ParticipationService participation;
     private final com.playgrid.rewards.application.RewardService rewards;
     private final AuditService audit;
     private final Clock clock;
@@ -47,7 +49,8 @@ public class MatchController {
     public MatchController(JdbcTemplate jdbc, TeamService teamService, VenueAccessService venueAccess,
                            SportFormatRepository formatRepo, RankingService rankingService,
                            com.playgrid.rewards.application.RewardService rewards,
-                           AuditService audit, Clock clock) {
+                           AuditService audit, Clock clock, ParticipationService participation) {
+        this.participation = participation;
         this.jdbc = jdbc;
         this.teamService = teamService;
         this.venueAccess = venueAccess;
@@ -188,11 +191,12 @@ public class MatchController {
 
     /** Independent captain score submissions. Matching submissions verify ONCE; mismatches transition to DISPUTED. */
     @PostMapping("/{fixtureId}/scores")
-    @Transactional
+    @Transactional(isolation = org.springframework.transaction.annotation.Isolation.READ_COMMITTED)
     public Map<String, Object> submitScore(@PathVariable UUID fixtureId, @Valid @RequestBody SubmitScoreRequest req) {
         var me = CurrentUser.require();
         FixtureRow f = requireFixtureForUpdate(fixtureId);
-        if (!List.of("CHECK_IN_OPEN","IN_PROGRESS","RESULT_PENDING").contains(f.status())) {
+        boolean reconcile = "DISPUTED".equals(f.status()) && participation.disagree(fixtureId);
+        if (!reconcile && !List.of("CHECK_IN_OPEN","IN_PROGRESS","RESULT_PENDING").contains(f.status())) {
             throw ApiException.conflict("SCORE_STATE", "Start the match before submitting scores or review the existing result.");
         }
         if (!req.teamId().equals(f.homeTeamId()) && !req.teamId().equals(f.awayTeamId())) {
@@ -206,14 +210,31 @@ public class MatchController {
         ScoreValidator.validate(format, req.homeScore(), req.awayScore());
 
         Instant now = clock.instant();
-        jdbc.update(
-                "INSERT INTO score_submissions (id, fixture_id, team_id, submitted_by_user_id, home_score, away_score, evidence_note, submitted_at) " +
-                "VALUES (?, ?, ?, ?, ?, ?, ?, ?) AS new_row " +
-                "ON DUPLICATE KEY UPDATE home_score = new_row.home_score, away_score = new_row.away_score, submitted_by_user_id = new_row.submitted_by_user_id, submitted_at = new_row.submitted_at",
-                UUID.randomUUID(), fixtureId, req.teamId(), me.userId(), req.homeScore(), req.awayScore(),
-                req.evidenceNote(), java.sql.Timestamp.from(now)
-        );
-
+        String ballot = participation.ballot(fixtureId,req.playedUserIds());
+        var existing = jdbc.queryForList("""
+                SELECT home_score,away_score,score_detail_json FROM score_submissions WHERE fixture_id=? AND team_id=?
+                """,fixtureId,req.teamId());
+        if (!existing.isEmpty()) {
+            var prior = existing.get(0);
+            if (!prior.get("home_score").equals(req.homeScore()) || !prior.get("away_score").equals(req.awayScore()))
+                throw ApiException.conflict("SCORE_LOCKED","A submitted score cannot be changed by one team.");
+            if (ballot.equals(prior.get("score_detail_json"))) return Map.of("status",f.status());
+            if (!reconcile) throw ApiException.conflict("BALLOT_LOCKED","Your participation report is already submitted.");
+            audit.record(me.userId(),"PARTICIPATION_REVIEW","FIXTURE",fixtureId,f.venueId(),req.teamId(),
+                    Map.of("before",prior.get("score_detail_json"),"after",ballot));
+            jdbc.update("UPDATE score_submissions SET score_detail_json=?, submitted_by_user_id=?, submitted_at=? WHERE fixture_id=? AND team_id=?",
+                    ballot,me.userId(),java.sql.Timestamp.from(now),fixtureId,req.teamId());
+            participation.changed(fixtureId);
+            return Map.of("status","DISPUTED","participantDispute",participation.disagree(fixtureId));
+        }
+        if (!jdbc.queryForList("SELECT id FROM score_submissions WHERE fixture_id=? AND submitted_by_user_id=?",fixtureId,me.userId()).isEmpty())
+            throw ApiException.forbidden("INDEPENDENT_SCORE","Two distinct representatives must confirm this result.");
+        jdbc.update("""
+                INSERT INTO score_submissions (id,fixture_id,team_id,submitted_by_user_id,home_score,away_score,
+                    score_detail_json,evidence_note,submitted_at) VALUES (?,?,?,?,?,?,?,?,?)
+                """, UUID.randomUUID(),fixtureId,req.teamId(),me.userId(),req.homeScore(),req.awayScore(),
+                ballot,req.evidenceNote(),java.sql.Timestamp.from(now));
+        participation.changed(fixtureId);
         var subs = jdbc.query(
                 "SELECT team_id, home_score, away_score FROM score_submissions WHERE fixture_id = ?",
                 (rs, i) -> new int[]{rs.getInt("home_score"), rs.getInt("away_score")},
@@ -225,7 +246,8 @@ public class MatchController {
             return Map.of("status", "RESULT_PENDING", "waitingForOpponent", true);
         }
         boolean match = subs.get(0)[0] == subs.get(1)[0] && subs.get(0)[1] == subs.get(1)[1];
-        if (!match) {
+        boolean rosterMismatch = participation.disagree(fixtureId);
+        if (!match || rosterMismatch) {
             jdbc.update("UPDATE fixtures SET status = 'DISPUTED', updated_at = ? WHERE id = ?",
                     java.sql.Timestamp.from(now), fixtureId);
             Integer openDisputes = jdbc.queryForObject(
@@ -233,17 +255,17 @@ public class MatchController {
                     Integer.class, fixtureId);
             if (openDisputes == null || openDisputes == 0) {
                 jdbc.update("INSERT INTO result_disputes (id, fixture_id, raised_by_user_id, reason, status, created_at) VALUES (?, ?, ?, ?, 'OPEN', ?)",
-                        UUID.randomUUID(), fixtureId, me.userId(), "Discrepant captain score submissions", java.sql.Timestamp.from(now));
+                        UUID.randomUUID(), fixtureId, me.userId(), rosterMismatch ? "Actual participants disagree" : "Discrepant captain score submissions", java.sql.Timestamp.from(now));
             }
             audit.record(me.userId(), "FIXTURE_RESULT_DISPUTED", "FIXTURE", fixtureId, f.venueId(), null, Map.of());
-            return Map.of("status", "DISPUTED", "message", "Captain score submissions disagree; blocked pending moderator review");
+            return Map.of("status", "DISPUTED", "message", rosterMismatch ? "Review both participant lists. Score changes are locked." : "Scores disagree. Awaiting moderator review.");
         }
         return verifyFixtureInternal(f, subs.get(0)[0], subs.get(0)[1], me.userId(), "Mutual captain score agreement", now);
     }
 
     /** Moderator resolves a dispute or corrects a verified result, creating a revision and replaying Elo/standings. */
     @PostMapping("/{fixtureId}/resolve")
-    @Transactional
+    @Transactional(isolation = org.springframework.transaction.annotation.Isolation.READ_COMMITTED)
     public Map<String, Object> moderatorResolve(@PathVariable UUID fixtureId, @Valid @RequestBody ResolveScoreRequest req) {
         var me = CurrentUser.require();
         if (!me.isModeratorOrAdmin()) {
@@ -263,6 +285,10 @@ public class MatchController {
 
     private Map<String, Object> verifyFixtureInternal(FixtureRow f, int homeScore, int awayScore,
                                                       UUID actorId, String reason, Instant now) {
+        // Serialise global ranking replays, including corrections to different fixtures.
+        jdbc.queryForObject("SELECT id FROM ranking_replay_guard WHERE id=1 FOR UPDATE",Integer.class);
+        if (!"VERIFIED".equals(f.status())) participation.record(f.id());
+        participation.changed(f.id());
         int nextRev = f.resultVersion() + 1;
         UUID winner = homeScore > awayScore ? f.homeTeamId() : (awayScore > homeScore ? f.awayTeamId() : null);
         boolean isDraw = homeScore == awayScore;
@@ -274,12 +300,12 @@ public class MatchController {
         Integer maxReplay = jdbc.queryForObject("SELECT COALESCE(MAX(replay_version), 0) FROM team_rating_events", Integer.class);
         var replay = rankingService.rebuildAllRankings((maxReplay == null ? 0 : maxReplay) + 1);
         // Deterministically recompute player stats for attendees from verified fixtures so corrections never double-count.
-        List<UUID> attendeeIds = jdbc.queryForList("SELECT DISTINCT user_id FROM fixture_attendance WHERE fixture_id = ?", UUID.class, f.id());
+        List<UUID> attendeeIds = jdbc.queryForList("SELECT user_id FROM fixture_participants WHERE fixture_id = ? ORDER BY user_id", UUID.class, f.id());
         for (UUID uid : attendeeIds) {
             var rows = jdbc.query(
                     "SELECT fa.team_id, fx.winner_team_id, fx.is_draw, " +
-                    "  EXISTS(SELECT 1 FROM team_memberships tm WHERE tm.team_id = fa.team_id AND tm.user_id = fa.user_id AND tm.role = 'GUEST' AND tm.status = 'ACTIVE') AS is_guest " +
-                    "FROM fixture_attendance fa JOIN fixtures fx ON fx.id = fa.fixture_id " +
+                    "  fa.was_guest AS is_guest " +
+                    "FROM fixture_participants fa JOIN fixtures fx ON fx.id = fa.fixture_id " +
                     "WHERE fa.user_id = ? AND fx.status = 'VERIFIED' AND fx.match_mode IN ('RANKED', 'FRIENDLY')",
                     (rs, i) -> new Object[]{SqlUuid.get(rs, "team_id"), SqlUuid.get(rs, "winner_team_id"),
                             rs.getBoolean("is_draw"), rs.getBoolean("is_guest")},
@@ -349,6 +375,11 @@ public class MatchController {
     private record FixtureRow(UUID id, UUID venueId, UUID sportFormatId, UUID homeTeamId, UUID awayTeamId,
                               String matchMode, String status, String tokenHash, Instant tokenExpiresAt, int resultVersion) {}
     public record CheckInRequest(@NotNull UUID teamId, String code, Boolean staffManual, UUID userId) {}
-    public record SubmitScoreRequest(@NotNull UUID teamId, @PositiveOrZero int homeScore, @PositiveOrZero int awayScore, String evidenceNote) {}
+    public record SubmitScoreRequest(@NotNull UUID teamId, @PositiveOrZero int homeScore, @PositiveOrZero int awayScore,
+            String evidenceNote, @jakarta.validation.constraints.Size(max=100) List<@NotNull UUID> playedUserIds) {
+        public SubmitScoreRequest(UUID teamId,int homeScore,int awayScore,String evidenceNote) {
+            this(teamId,homeScore,awayScore,evidenceNote,List.of());
+        }
+    }
     public record ResolveScoreRequest(@PositiveOrZero int homeScore, @PositiveOrZero int awayScore, @NotBlank String reason) {}
 }

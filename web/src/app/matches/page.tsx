@@ -44,6 +44,9 @@ type Prep = {
   instructions: string;
   competitive: boolean;
   managed: string[];
+  eligible?: Pick<Player,"userId" | "name" | "teamId" | "substitute">[];
+  submitted?: {homeScore:number; awayScore:number};
+  participantDispute?: boolean;
   lineup: Player[];
   canAssist: boolean;
   windowOpen: boolean;
@@ -121,9 +124,8 @@ function Centre() {
               </>
             )}
           </Result>
-          {["IN_PROGRESS", "RESULT_PENDING", "CHECK_IN_OPEN"].includes(
-            f.status,
-          ) && <ScoreForm f={f} refresh={refresh} />}
+          {prep.data && (["IN_PROGRESS","RESULT_PENDING","CHECK_IN_OPEN"].includes(prep.data.status) || prep.data.participantDispute) &&
+            <ScoreForm f={f} p={prep.data} refresh={refresh} />}
         </div>
       ) : (
         <Result
@@ -589,11 +591,11 @@ function Selection({
     </details>
   );
 }
-function ScoreForm({ f, refresh }: { f: Fixture; refresh: Reload }) {
+function ScoreForm({ f, p, refresh }: { f: Fixture; p: Prep; refresh: Reload }) {
   const a = useAction();
   return (
     <section className="card flow">
-      <h2>Results & legacy attendance</h2>
+      <h2>Match report</h2>
       <Feedback state={a} />
       {["CHECK_IN_OPEN", "SCHEDULED"].includes(f.status) && (
         <form
@@ -616,14 +618,19 @@ function ScoreForm({ f, refresh }: { f: Fixture; refresh: Reload }) {
           <button className="btn">Check in</button>
         </form>
       )}
+      {p.submitted && !p.participantDispute ? (
+        <p role="status">Your report is locked at {p.submitted.homeScore} – {p.submitted.awayScore}. Waiting for the other team.</p>
+      ) : p.managed.length === 1 ? (
       <form
         className="flow"
         onSubmit={(e) => {
           e.preventDefault();
           const v = fields(e.currentTarget);
+          const playedUserIds = new FormData(e.currentTarget).getAll("played");
           a.run(async () => {
             await send("/fixtures/" + f.id + "/scores", {
-              teamId: v.teamId,
+              teamId: p.managed[0],
+              playedUserIds,
               homeScore: +v.homeScore,
               awayScore: +v.awayScore,
             });
@@ -632,17 +639,30 @@ function ScoreForm({ f, refresh }: { f: Fixture; refresh: Reload }) {
           });
         }}
       >
-        <Sides f={f} />
+        <p>{p.participantDispute ? "The participation reports differ. Confirm the players again. Your original score stays locked for moderator review." : "Select everyone who played for both sides. Leave unused substitutes unchecked. Both teams must agree before appearances count."}</p>
+        <div className="two">
+          {[f.homeTeamId, f.awayTeamId].map((team) => (
+            <fieldset className="compact" key={team}>
+              <legend>{team === f.homeTeamId ? f.homeTeamName : f.awayTeamName}</legend>
+              {p.eligible?.filter(person => person.teamId === team).map(person => (
+                <label className="row" key={person.userId}>
+                  <input type="checkbox" name="played" value={person.userId} />
+                  {person.name}{person.substitute ? " · Sub" : ""}
+                </label>
+              ))}
+            </fieldset>
+          ))}
+        </div>
         <div className="two">
           {["home", "away"].map((k) => (
             <label key={k}>
               {k} score
-              <input required type="number" min={0} name={k + "Score"} />
+              <input required type="number" min={0} name={k + "Score"} readOnly={!!p.submitted} defaultValue={k === "home" ? p.submitted?.homeScore : p.submitted?.awayScore} />
             </label>
           ))}
         </div>
-        <button className="btn">Submit score</button>
-      </form>
+        <button className="btn" disabled={a.busy}>Confirm result &amp; participants</button>
+      </form>) : <p>Each team needs an independent representative to submit its report.</p>}
     </section>
   );
 }
