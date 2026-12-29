@@ -40,7 +40,7 @@ test("Home, captain matchmaking, hold and owner review", async ({ page }) => {
     .getByLabel(/Direct UPI reference/)
     .fill("SYNTHETIC-" + randomUUID());
   await item.getByRole("button", { name: "Submit claim" }).click();
-  await expect(page.getByText("Awaiting confirmation").first()).toBeVisible();
+  await expect(page.getByText("Waiting for venue").first()).toBeVisible();
   await page.getByRole("button", { name: "Open menu" }).click();
   await page.getByRole("button", { name: "Sign out" }).click();
   await page.waitForURL("**/login");

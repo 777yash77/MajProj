@@ -55,10 +55,13 @@ public class SeriesController {
 
     @GetMapping
     public List<Map<String, Object>> listMine() {
-        var me = CurrentUser.require();
+        var me = CurrentUser.require().userId();
         return jdbc.query(
                 "SELECT s.id, s.series_ref, s.title, s.home_team_id, ht.name AS home_name, s.away_team_id, at.name AS away_name, s.fixture_count, s.current_version, s.status, s.created_at " +
                 "FROM series_agreements s JOIN teams ht ON ht.id = s.home_team_id JOIN teams at ON at.id = s.away_team_id " +
+                "WHERE s.created_by_user_id = ? " +
+                "   OR s.home_team_id IN (SELECT team_id FROM team_memberships WHERE user_id = ? AND status = 'ACTIVE') " +
+                "   OR s.away_team_id IN (SELECT team_id FROM team_memberships WHERE user_id = ? AND status = 'ACTIVE') " +
                 "ORDER BY s.created_at DESC LIMIT 50",
                 (rs, i) -> Map.of(
                         "id", SqlUuid.get(rs, "id"),
@@ -71,7 +74,7 @@ public class SeriesController {
                         "fixtureCount", rs.getInt("fixture_count"),
                         "currentVersion", rs.getInt("current_version"),
                         "status", rs.getString("status")
-                )
+                ), me, me, me
         );
     }
 

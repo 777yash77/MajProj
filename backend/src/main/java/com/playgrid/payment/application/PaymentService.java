@@ -76,12 +76,17 @@ public class PaymentService {
                 return Map.of("evidenceId", dup.get(0), "duplicate", true);
             }
         }
-        ObligationRow ob = requireObligation(obligationId);
+        ObligationRow ob = requireObligationForUpdate(obligationId);
         if (!ob.payerUserId().equals(actorId)) {
             throw ApiException.forbidden("PAYMENT_SUBMIT_DENIED", "Only the payer may submit payment evidence for this obligation");
         }
         if ("ACKNOWLEDGED".equals(ob.status()) || "CANCELLED".equals(ob.status())) {
             throw ApiException.conflict("OBLIGATION_CLOSED", "Obligation is already closed (" + ob.status() + ")");
+        }
+        long remainingDue = ob.amountPaise() - ob.acknowledgedPaise();
+        if (claimedAmountPaise > remainingDue) {
+            throw ApiException.badRequest("AMOUNT_EXCEEDS_BALANCE",
+                    "Claimed amount exceeds remaining due balance (" + remainingDue + " paise)");
         }
         Instant now = clock.instant();
         String normMethod = method == null ? "UPI_EXTERNAL" : method.toUpperCase();
@@ -102,14 +107,11 @@ public class PaymentService {
         appendLedger(ob.bookingId(), obligationId, evId, "CLAIM_SUBMITTED", claimedAmountPaise, actorId,
                 ob.countsAsVenueReceipt(), "Payment claim submitted (" + label + "); awaiting recipient confirmation", now);
 
-        Booking b = bookingService.requireBooking(ob.bookingId());
         if (ob.countsAsVenueReceipt()) {
-            b.setPaymentSummaryStatus("CLAIMED", now);
-            if ("HOLD".equals(b.getBookingStatus())) {
-                b.transitionTo("AWAITING_CONFIRMATION", actorId, null, now);
-                jdbc.update("UPDATE booking_allocations SET allocation_status = 'AWAITING_CONFIRMATION' WHERE booking_id = ? AND allocation_status = 'HOLD'", b.getId());
-            }
-            bookingRepo.save(b);
+            jdbc.update("UPDATE bookings SET payment_summary_status = 'CLAIMED', booking_status = IF(booking_status = 'HOLD', 'AWAITING_CONFIRMATION', booking_status), updated_at = ? WHERE id = ?",
+                    java.sql.Timestamp.from(now), ob.bookingId());
+            jdbc.update("UPDATE booking_allocations SET allocation_status = 'AWAITING_CONFIRMATION' WHERE booking_id = ? AND allocation_status = 'HOLD'",
+                    ob.bookingId());
         }
         audit.record(actorId, "PAYMENT_EVIDENCE_SUBMITTED", "PAYMENT_OBLIGATION", obligationId,
                 ob.recipientVenueId(), ob.recipientTeamId(),
@@ -132,16 +134,30 @@ public class PaymentService {
         if (!"SUBMITTED".equals(evStatus)) {
             return Map.of("evidenceId", evidenceId, "status", evStatus, "idempotent", true);
         }
-        ObligationRow ob = requireObligation(obId);
+        ObligationRow ob = requireObligationForUpdate(obId);
         authorizeRecipient(ob, actorId);
         Instant now = clock.instant();
 
         if (!accept) {
             jdbc.update("UPDATE payment_evidence SET status = 'REJECTED', verification_label = 'DISPUTED', acknowledged_by_user_id = ?, acknowledged_at = ?, review_note = ? WHERE id = ?",
                     actorId, java.sql.Timestamp.from(now), note, evidenceId);
+            long newClaimed = Math.max(0L, ob.claimedPaise() - amount);
+            String rejectedStatus = ob.acknowledgedPaise() > 0 ? "PARTIALLY_ACKNOWLEDGED" : "DISPUTED";
+            jdbc.update("UPDATE payment_obligations SET claimed_paise = ?, status = ?, updated_at = ? WHERE id = ?",
+                    newClaimed, rejectedStatus, java.sql.Timestamp.from(now), obId);
+            if (ob.countsAsVenueReceipt()) {
+                jdbc.update("UPDATE bookings SET payment_summary_status = ?, updated_at = ? WHERE id = ?",
+                        rejectedStatus, java.sql.Timestamp.from(now), ob.bookingId());
+            }
+            jdbc.update("""
+                    INSERT INTO notifications (id, recipient_user_id, category, severity, title, body, action_link, reference_type, reference_id, simulated, produced_at, created_at)
+                    VALUES (?, ?, 'PAYMENT', 'WARNING', 'Payment claim not confirmed', ?, '/bookings', 'PAYMENT_OBLIGATION', ?, FALSE, ?, ?)
+                    """, UUID.randomUUID(), ob.payerUserId(),
+                    (note != null && !note.isBlank() ? note : "Recipient could not verify this claim. Review and submit a corrected reference if needed."),
+                    obId, java.sql.Timestamp.from(now), java.sql.Timestamp.from(now));
             appendLedger(ob.bookingId(), obId, evidenceId, "DISPUTE_OPENED", amount, actorId, ob.countsAsVenueReceipt(),
                     note != null ? note : "Payment claim rejected by recipient", now);
-            return Map.of("evidenceId", evidenceId, "status", "REJECTED");
+            return Map.of("evidenceId", evidenceId, "status", "REJECTED", "obligationStatus", rejectedStatus, "claimedPaise", newClaimed);
         }
 
         jdbc.update("UPDATE payment_evidence SET status = 'ACKNOWLEDGED', verification_label = 'MANUAL_ACKNOWLEDGED', acknowledged_by_user_id = ?, acknowledged_at = ?, review_note = ? WHERE id = ?",
@@ -154,9 +170,8 @@ public class PaymentService {
                 note != null ? note : "Direct payment manually acknowledged", now);
 
         if (ob.countsAsVenueReceipt()) {
-            Booking b = bookingService.requireBooking(ob.bookingId());
-            b.setPaymentSummaryStatus(obStatus, now);
-            bookingRepo.save(b);
+            jdbc.update("UPDATE bookings SET payment_summary_status = ?, updated_at = ? WHERE id = ?",
+                    obStatus, java.sql.Timestamp.from(now), ob.bookingId());
         }
         audit.record(actorId, "PAYMENT_ACKNOWLEDGED", "PAYMENT_OBLIGATION", obId,
                 ob.recipientVenueId(), ob.recipientTeamId(),
@@ -173,10 +188,19 @@ public class PaymentService {
 
     @Transactional
     public Map<String, Object> raiseDispute(UUID actorId, UUID obligationId, String reason) {
-        ObligationRow ob = requireObligation(obligationId);
+        ObligationRow ob = requireObligationForUpdate(obligationId);
+        if ("CANCELLED".equals(ob.status())) {
+            throw ApiException.conflict("OBLIGATION_CLOSED", "Cancelled obligations cannot be disputed.");
+        }
         boolean isPayer = ob.payerUserId().equals(actorId);
         if (!isPayer) {
             authorizeRecipient(ob, actorId);
+        }
+        Integer openCount = jdbc.queryForObject(
+                "SELECT COUNT(*) FROM payment_disputes WHERE obligation_id = ? AND status = 'OPEN'",
+                Integer.class, obligationId);
+        if (openCount != null && openCount > 0) {
+            throw ApiException.conflict("DISPUTE_ALREADY_OPEN", "An open dispute already exists for this payment obligation.");
         }
         Instant now = clock.instant();
         UUID dispId = UUID.randomUUID();
@@ -192,7 +216,7 @@ public class PaymentService {
     /** Records an external manual refund acknowledgement — PlayGrid never executes real bank/UPI refunds. */
     @Transactional
     public Map<String, Object> recordManualRefund(UUID actorId, UUID obligationId, long amountPaise, String referenceNote) {
-        ObligationRow ob = requireObligation(obligationId);
+        ObligationRow ob = requireObligationForUpdate(obligationId);
         authorizeRecipient(ob, actorId);
         if (amountPaise <= 0 || amountPaise > ob.acknowledgedPaise()) {
             throw ApiException.badRequest("INVALID_REFUND_AMOUNT", "Manual refund record cannot exceed acknowledged amount");
@@ -292,8 +316,16 @@ public class PaymentService {
     }
 
     private ObligationRow requireObligation(UUID id) {
+        return fetchObligation(id, false);
+    }
+
+    private ObligationRow requireObligationForUpdate(UUID id) {
+        return fetchObligation(id, true);
+    }
+
+    private ObligationRow fetchObligation(UUID id, boolean lock) {
         var rows = jdbc.query(
-                "SELECT id, booking_id, payer_user_id, recipient_type, recipient_venue_id, recipient_user_id, recipient_team_id, amount_paise, claimed_paise, acknowledged_paise, status, counts_as_venue_receipt FROM payment_obligations WHERE id = ?",
+                "SELECT id, booking_id, payer_user_id, recipient_type, recipient_venue_id, recipient_user_id, recipient_team_id, amount_paise, claimed_paise, acknowledged_paise, status, counts_as_venue_receipt FROM payment_obligations WHERE id = ?" + (lock ? " FOR UPDATE" : ""),
                 (rs, i) -> new ObligationRow(
                         SqlUuid.get(rs, "id"),
                         SqlUuid.get(rs, "booking_id"),

@@ -80,10 +80,36 @@ public class MatchmakingController {
                 WHERE t.id=? AND t.status='ACTIVE' AND f.sport_id=? AND f.team_based
                 """,Integer.class,req.teamId(),format.getSportId())!=1)
             throw ApiException.badRequest("TEAM_SPORT","Select a team for this sport.");
-        int groupSize = req.groupSize() == null ? 1 : req.groupSize();
+        String intent = req.intent() != null ? req.intent().toUpperCase() : "FRIENDLY";
         int size = format.isTeamBased() && req.playersPerSide() != null ? req.playersPerSide() : format.getTeamSize();
-        if (size > 30 || size < (format.isTeamBased() ? 2 : 1) || groupSize < 1 || groupSize > size) {
-            throw ApiException.badRequest("GROUP_SIZE", "The group must fit on one side of the selected format.");
+        if (format.isTeamBased() && size < 2) {
+            throw ApiException.badRequest("INVALID_MATCH_FORMAT", "Team sports require at least 2 players per side. Use court sports for 1v1 singles.");
+        }
+        if (size > 30 || size < 1) {
+            throw ApiException.badRequest("GROUP_SIZE", "Choose a valid number of players per side.");
+        }
+        String entryMode = req.entryMode() != null && !req.entryMode().isBlank()
+                ? req.entryMode().trim().toUpperCase()
+                : (req.teamId() != null ? "TEAM" : (req.groupSize() != null && req.groupSize() > 1 ? "GROUP" : "FREE_AGENT"));
+        if (!List.of("FREE_AGENT", "GROUP", "TEAM").contains(entryMode)) {
+            throw ApiException.badRequest("INVALID_ENTRY_MODE", "Entry mode must be FREE_AGENT, GROUP, or TEAM.");
+        }
+        if (format.isTeamBased() && "RANKED".equals(intent) && !"TEAM".equals(entryMode)) {
+            throw ApiException.badRequest("TEAM_REQUIRED_FOR_RANKED", "Competitive ranked team matches require a registered team.");
+        }
+        if ("TEAM".equals(entryMode) && req.teamId() == null) {
+            throw ApiException.badRequest("TEAM_REQUIRED", "Select a registered team for team matchmaking.");
+        }
+        int groupSize;
+        if ("GROUP".equals(entryMode)) {
+            groupSize = req.groupSize() == null ? 0 : req.groupSize();
+            if (groupSize < 2 || groupSize > size) {
+                throw ApiException.badRequest("GROUP_SIZE", "A group must have between 2 and " + size + " players for this side size.");
+            }
+        } else if ("TEAM".equals(entryMode)) {
+            groupSize = req.groupSize() == null ? size : Math.min(size, Math.max(1, req.groupSize()));
+        } else {
+            groupSize = 1;
         }
         double lat = req.originLat() != null ? req.originLat() : district.getCenterLat();
         double lon = req.originLon() != null ? req.originLon() : district.getCenterLon();
@@ -92,8 +118,7 @@ public class MatchmakingController {
         jdbc.update(
                 "INSERT INTO play_requests (id, requester_user_id, team_id, existing_booking_id, sport_format_id, intent, window_start_at, window_end_at, duration_min, district_id, origin_lat, origin_lon, max_radius_km, max_price_per_person_paise, skill_band, preferred_position, goalkeeper_opt_in, allow_relaxed_format, status, expires_at, created_at, updated_at) " +
                 "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'OPEN', ?, ?, ?)",
-                id, me.userId(), req.teamId(), req.existingBookingId(), format.getId(),
-                req.intent() != null ? req.intent().toUpperCase() : "FRIENDLY",
+                id, me.userId(), req.teamId(), req.existingBookingId(), format.getId(), intent,
                 java.sql.Timestamp.from(start), java.sql.Timestamp.from(end),
                 req.durationMin() != null ? req.durationMin() : format.getExpectedDurationMin(),
                 district.getId(), lat, lon,
@@ -104,7 +129,7 @@ public class MatchmakingController {
                 Boolean.TRUE.equals(req.allowRelaxedFormat()),
                 java.sql.Timestamp.from(end), java.sql.Timestamp.from(now), java.sql.Timestamp.from(now)
         );
-        jdbc.update("UPDATE play_requests SET group_size = ?, players_per_side = ? WHERE id = ?", groupSize, size, id);
+        jdbc.update("UPDATE play_requests SET group_size = ?, players_per_side = ?, entry_mode = ? WHERE id = ?", groupSize, size, entryMode, id);
         // Check existing open challenges / group matches immediately
         List<Map<String, Object>> matchingChallenges = jdbc.query(
                 "SELECT id, challenge_ref, start_at, end_at, opponent_share_paise FROM challenges " +
@@ -127,7 +152,9 @@ public class MatchmakingController {
         return ResponseEntity.status(HttpStatus.CREATED).body(Map.of(
                 "requestId", id,
                 "status", "OPEN",
-                "format", jdbc.queryForObject("SELECT name FROM sports WHERE id=?", String.class, format.getSportId()), "playersPerSide", size,
+                "entryMode", entryMode,
+                "format", jdbc.queryForObject("SELECT name FROM sports WHERE id=?", String.class, format.getSportId()),
+                "playersPerSide", size,
                 "matchingOpenChallenges", matchingChallenges,
                 "budgetEstimate", budget,
                 "suggestion", suggestion
@@ -138,18 +165,20 @@ public class MatchmakingController {
     public List<Map<String, Object>> myRequests() {
         var me = CurrentUser.require();
         return jdbc.query(
-                "SELECT id, group_size, sport_format_id, intent, window_start_at, window_end_at, max_radius_km, max_price_per_person_paise, skill_band, status FROM play_requests WHERE requester_user_id = ? ORDER BY created_at DESC",
-                (rs, i) -> Map.of(
-                        "id", SqlUuid.get(rs, "id"),
-                        "sportFormatId", SqlUuid.get(rs, "sport_format_id"),
-                        "intent", rs.getString("intent"),
-                        "groupSize", rs.getInt("group_size"),
-                        "windowStartAt", rs.getTimestamp("window_start_at").toInstant().toString(),
-                        "windowEndAt", rs.getTimestamp("window_end_at").toInstant().toString(),
-                        "maxRadiusKm", rs.getDouble("max_radius_km"),
-                        "maxPricePerPersonPaise", rs.getLong("max_price_per_person_paise"),
-                        "skillBand", rs.getInt("skill_band"),
-                        "status", rs.getString("status")
+                "SELECT id, group_size, players_per_side, entry_mode, sport_format_id, intent, window_start_at, window_end_at, max_radius_km, max_price_per_person_paise, skill_band, status FROM play_requests WHERE requester_user_id = ? ORDER BY created_at DESC",
+                (rs, i) -> Map.<String, Object>ofEntries(
+                        Map.entry("id", SqlUuid.get(rs, "id")),
+                        Map.entry("sportFormatId", SqlUuid.get(rs, "sport_format_id")),
+                        Map.entry("intent", rs.getString("intent")),
+                        Map.entry("groupSize", rs.getInt("group_size")),
+                        Map.entry("playersPerSide", rs.getInt("players_per_side")),
+                        Map.entry("entryMode", java.util.Objects.toString(rs.getString("entry_mode"), "FREE_AGENT")),
+                        Map.entry("windowStartAt", rs.getTimestamp("window_start_at").toInstant().toString()),
+                        Map.entry("windowEndAt", rs.getTimestamp("window_end_at").toInstant().toString()),
+                        Map.entry("maxRadiusKm", rs.getDouble("max_radius_km")),
+                        Map.entry("maxPricePerPersonPaise", rs.getLong("max_price_per_person_paise")),
+                        Map.entry("skillBand", rs.getInt("skill_band")),
+                        Map.entry("status", rs.getString("status"))
                 ),
                 me.userId()
         );
@@ -363,7 +392,8 @@ public class MatchmakingController {
                                    @NotBlank String windowStartAt, @NotBlank String windowEndAt, Integer durationMin,
                                    @NotNull UUID districtId, Double originLat, Double originLon, Double maxRadiusKm,
                                    Long maxPricePerPersonPaise, Integer skillBand, String preferredPosition,
-                                   Boolean goalkeeperOptIn, Boolean allowRelaxedFormat, Integer groupSize, Integer playersPerSide) {}
+                                   Boolean goalkeeperOptIn, Boolean allowRelaxedFormat, Integer groupSize, Integer playersPerSide,
+                                   String entryMode) {}
     public record RecommendRequest(@NotNull UUID hostTeamId, @NotBlank String windowStartAt, @NotBlank String windowEndAt, Double maxRadiusKm, Integer playersPerSide) {}
     public record PlayerInput(@NotNull UUID userId, @NotBlank String displayName, int skillBand, boolean goalkeeperOptIn) {}
     public record PartyInput(@NotBlank String partyKey, @NotNull List<PlayerInput> players) {}

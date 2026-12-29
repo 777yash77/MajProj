@@ -4,53 +4,74 @@ import { useRouter, usePathname } from "next/navigation";
 import { useRef, useState, useEffect } from "react";
 import { useAuth } from "@/lib/auth";
 import { Icon, Empty } from "./ui";
-const primary = [
-  ["/", "Home"],
-  ["/discover", "Venues"],
-  ["/play", "Play Now"],
-  ["/community", "Community"],
-  ["/messages", "Messages"],
+
+// PlayGrid 3.0 simplified 5 primary destinations: Home, Explore, Play, Messages, Profile.
+const primary: [string, string, string[]][] = [
+  ["/", "Home", ["/", "/community"]],
+  ["/discover", "Explore", ["/discover", "/find", "/teams", "/clubs", "/standings"]],
+  ["/play", "Play", ["/play", "/contracts", "/challenges", "/matches", "/bookings", "/courts"]],
+  ["/messages", "Messages", ["/messages"]],
+  ["/profile", "Profile", ["/profile", "/onboarding", "/notifications", "/rewards"]],
 ];
+
 const extra = [
-  ["/teams", "My Teams"],
+  ["/rewards", "Rewards & Coins"],
+  ["/contracts", "Open Contracts"],
+  ["/challenges", "Open Challenges"],
+  ["/teams", "Teams"],
+  ["/clubs", "Clubs"],
+  ["/find", "Find Players & Teams"],
+  ["/community", "Community Feed"],
+  ["/matches", "Matches & Check-In"],
+  ["/courts", "Court Sports (1v1 / 2v2)"],
+  ["/bookings", "Bookings & Payments"],
   ["/standings", "Rankings"],
-  ["/courts", "Court games"],
-  ["/find", "Find teams"],
-  ["/onboarding", "Preferences"],
-  ["/challenges", "Challenges"],
-  ["/matches", "My Matches"],
-  ["/bookings", "Bookings"],
   ["/notifications", "Notifications"],
-  ["/profile", "Player profile"],
+  ["/onboarding", "Sport Preferences"],
 ];
+
+const PUBLIC_PATHS = [
+  "/",
+  "/discover",
+  "/play",
+  "/contracts",
+  "/challenges",
+  "/teams",
+  "/clubs",
+  "/standings",
+  "/login",
+  "/community",
+];
+
 export function Workspace({ children }: { children: React.ReactNode }) {
-  const { user, loading } = useAuth(),
-    path = usePathname();
-  if (loading && ["/teams", "/community"].includes(path))
+  const { user, loading } = useAuth();
+  const path = usePathname();
+  if (loading && ["/teams", "/community", "/contracts", "/discover"].includes(path)) {
     return (
       <div className="skeleton" role="status">
         Loading account…
       </div>
     );
-  if (
-    !primary.some(([url]) => url === path && url !== "/messages") &&
-    !["/login", "/play", "/challenges", "/teams", "/standings"].includes(path)
-  ) {
-    if (loading)
+  }
+  if (!PUBLIC_PATHS.includes(path)) {
+    if (loading) {
       return (
         <div className="skeleton" role="status">
           Checking session…
         </div>
       );
-    if (!user)
+    }
+    if (!user) {
       return (
         <Empty>
           <h1>Sign in to continue</h1>
-          <Link href="/login" className="btn">
+          <p className="muted">Access your messages, profile, matches, and bookings.</p>
+          <Link href="/login" className="btn lime">
             Sign in
           </Link>
         </Empty>
       );
+    }
   }
   return (
     <div key={path === "/login" ? "login" : user?.userId} className="stack">
@@ -58,44 +79,62 @@ export function Workspace({ children }: { children: React.ReactNode }) {
     </div>
   );
 }
+
 export function Nav() {
-  const { user, logout, hasRole } = useAuth(),
-    path = usePathname(),
-    router = useRouter();
+  const { user, logout, hasRole } = useAuth();
+  const path = usePathname();
+  const router = useRouter();
   const dialog = useRef<HTMLDialogElement>(null);
   const [dark, setDark] = useState(false);
   useEffect(() => {
-    setDark(document.documentElement.dataset.theme === "dark");
+    const saved = localStorage.getItem("pg-theme");
+    if (saved) {
+      document.documentElement.dataset.theme = saved;
+      setDark(saved === "dark");
+    } else if (window.matchMedia?.("(prefers-color-scheme: dark)").matches) {
+      document.documentElement.dataset.theme = "dark";
+      setDark(true);
+    }
   }, []);
+
   const owner =
     hasRole("VENUE_OWNER") ||
     hasRole("VENUE_STAFF") ||
     hasRole("VENUE_SECURITY");
   const links = [
-    ...primary,
+    ...primary.map(([url, label]) => [url, label]),
     ...extra,
-    ...(owner ? [["/owner", "Operations"]] : []),
+    ...(owner ? [["/owner", "Venue Operations"]] : []),
     ...(hasRole("VENUE_OWNER") || hasRole("VENUE_SECURITY")
       ? [["/owner/monitoring", "VenueGuard"]]
       : []),
     ...(hasRole("PLATFORM_ADMIN") || hasRole("MODERATOR")
-      ? [["/admin", "Administration"]]
+      ? [["/admin", "Platform Admin"]]
       : []),
   ];
+
+  function isActive(url: string) {
+    const group = primary.find(([p]) => p === url);
+    if (group) return group[2].includes(path);
+    return path === url;
+  }
+
   function link([url, title]: string[]) {
     return (
       <Link
         key={url}
         prefetch={false}
         href={url}
-        aria-current={path === url ? "page" : undefined}
+        aria-current={isActive(url) ? "page" : undefined}
         onClick={() => dialog.current?.close()}
       >
         {title}
       </Link>
     );
   }
+
   const menu = () => dialog.current?.showModal();
+
   return (
     <>
       <header className="top">
@@ -106,7 +145,7 @@ export function Nav() {
             </svg>
             PlayGrid
           </Link>
-          <nav aria-label="Primary">{primary.map(link)}</nav>
+          <nav aria-label="Primary">{primary.map(([u, l]) => link([u, l]))}</nav>
           <div className="row tools">
             <span className="row place">
               <Icon name="pin" size={16} />
@@ -147,25 +186,25 @@ export function Nav() {
         {(
           [
             ["/", "Home", "home"],
-            ["/discover", "Venues", "pitch"],
-            ["/play", "Play Now", "bolt"],
-            ["/messages", "Messages", "chat"],
+            ["/discover", "Explore", "explore"],
+            ["/play", "Play", "bolt"],
+            ["/messages", "Messages", "message"],
+            ["/profile", "Profile", "people"],
           ] as const
-        ).map(([url, title, icon]) => (
-          <Link
-            key={url}
-            href={url}
-            prefetch={false}
-            aria-current={path === url ? "page" : undefined}
-          >
-            <Icon name={icon} />
-            {title}
-          </Link>
-        ))}
-        <button onClick={menu}>
-          <Icon name="menu" />
-          More
-        </button>
+        ).map(([url, title, icon]) => {
+          const active = isActive(url);
+          return (
+            <Link
+              key={url}
+              href={url}
+              prefetch={false}
+              aria-current={active ? "page" : undefined}
+            >
+              <Icon name={icon} filled={active} />
+              {title}
+            </Link>
+          );
+        })}
       </nav>
       <dialog
         ref={dialog}

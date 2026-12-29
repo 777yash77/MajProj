@@ -40,17 +40,20 @@ public class MatchController {
     private final VenueAccessService venueAccess;
     private final SportFormatRepository formatRepo;
     private final RankingService rankingService;
+    private final com.playgrid.rewards.application.RewardService rewards;
     private final AuditService audit;
     private final Clock clock;
 
     public MatchController(JdbcTemplate jdbc, TeamService teamService, VenueAccessService venueAccess,
                            SportFormatRepository formatRepo, RankingService rankingService,
+                           com.playgrid.rewards.application.RewardService rewards,
                            AuditService audit, Clock clock) {
         this.jdbc = jdbc;
         this.teamService = teamService;
         this.venueAccess = venueAccess;
         this.formatRepo = formatRepo;
         this.rankingService = rankingService;
+        this.rewards = rewards;
         this.audit = audit;
         this.clock = clock;
     }
@@ -225,8 +228,13 @@ public class MatchController {
         if (!match) {
             jdbc.update("UPDATE fixtures SET status = 'DISPUTED', updated_at = ? WHERE id = ?",
                     java.sql.Timestamp.from(now), fixtureId);
-            jdbc.update("INSERT INTO result_disputes (id, fixture_id, raised_by_user_id, reason, status, created_at) VALUES (?, ?, ?, ?, 'OPEN', ?)",
-                    UUID.randomUUID(), fixtureId, me.userId(), "Discrepant captain score submissions", java.sql.Timestamp.from(now));
+            Integer openDisputes = jdbc.queryForObject(
+                    "SELECT COUNT(*) FROM result_disputes WHERE fixture_id = ? AND status = 'OPEN'",
+                    Integer.class, fixtureId);
+            if (openDisputes == null || openDisputes == 0) {
+                jdbc.update("INSERT INTO result_disputes (id, fixture_id, raised_by_user_id, reason, status, created_at) VALUES (?, ?, ?, ?, 'OPEN', ?)",
+                        UUID.randomUUID(), fixtureId, me.userId(), "Discrepant captain score submissions", java.sql.Timestamp.from(now));
+            }
             audit.record(me.userId(), "FIXTURE_RESULT_DISPUTED", "FIXTURE", fixtureId, f.venueId(), null, Map.of());
             return Map.of("status", "DISPUTED", "message", "Captain score submissions disagree; blocked pending moderator review");
         }
@@ -262,8 +270,9 @@ public class MatchController {
                 homeScore, awayScore, winner, isDraw, nextRev, actorId, java.sql.Timestamp.from(now), java.sql.Timestamp.from(now), f.id());
         jdbc.update("INSERT INTO result_revisions (id, fixture_id, revision_number, home_score, away_score, reason, actor_user_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
                 UUID.randomUUID(), f.id(), nextRev, homeScore, awayScore, reason, actorId, java.sql.Timestamp.from(now));
-        // Rebuild rankings deterministically (uses unique replay version per correction)
-        var replay = rankingService.rebuildAllRankings(nextRev + (int) (Math.abs(f.id().hashCode()) % 10000));
+        // Rebuild rankings deterministically using a monotonic replay version (avoids cross-fixture hash collisions)
+        Integer maxReplay = jdbc.queryForObject("SELECT COALESCE(MAX(replay_version), 0) FROM team_rating_events", Integer.class);
+        var replay = rankingService.rebuildAllRankings((maxReplay == null ? 0 : maxReplay) + 1);
         // Deterministically recompute player stats for attendees from verified fixtures so corrections never double-count.
         List<UUID> attendeeIds = jdbc.queryForList("SELECT DISTINCT user_id FROM fixture_attendance WHERE fixture_id = ?", UUID.class, f.id());
         for (UUID uid : attendeeIds) {
@@ -300,6 +309,15 @@ public class MatchController {
                     "wins = new_row.wins, draws = new_row.draws, losses = new_row.losses, win_rate_pct = new_row.win_rate_pct, updated_at = new_row.updated_at",
                     uid, appearances, guestApps, wins, draws, losses, winRate, java.sql.Timestamp.from(now)
             );
+            if (appearances >= 1) {
+                rewards.tryGrantMilestone(uid, "FIRST_VERIFIED_MATCH", "FIXTURE:" + f.id(), "First verified match completed");
+            }
+            if (appearances >= 5) {
+                rewards.tryGrantMilestone(uid, "FIVE_VERIFIED_MATCHES", "FIXTURE:" + f.id(), "Five verified matches completed");
+            }
+            if (appearances >= 10) {
+                rewards.tryGrantMilestone(uid, "TEN_VERIFIED_MATCHES", "FIXTURE:" + f.id(), "Ten verified matches completed");
+            }
         }
         audit.record(actorId, "FIXTURE_VERIFIED", "FIXTURE", f.id(), f.venueId(), null,
                 Map.of("homeScore", homeScore, "awayScore", awayScore, "mode", f.matchMode(), "rev", nextRev));

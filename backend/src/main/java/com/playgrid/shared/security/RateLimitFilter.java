@@ -72,6 +72,9 @@ public class RateLimitFilter extends OncePerRequestFilter {
                     return q.isEmpty();
                 }
             });
+            if (buckets.size() > 10_000) {
+                return false; // Hard cap against memory exhaustion from spoofed source IP floods
+            }
         }
         Deque<Long> dq = buckets.computeIfAbsent(key, k -> new ArrayDeque<>());
         synchronized (dq) {

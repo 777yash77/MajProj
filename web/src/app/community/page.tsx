@@ -3,6 +3,7 @@ import { PhotoInput, preparePhoto, SportPhoto } from "@/components/SportPhoto";
 import { useEffect, useRef, useState } from "react";
 import { useAuth } from "@/lib/auth";
 import { Heading, Feedback, Icon, Result } from "@/components/ui";
+import { SkeletonCard } from "@/components/motion";
 import { apiFetch, formatIst } from "@/lib/api";
 import {
   fields,
@@ -50,8 +51,33 @@ export default function Community() {
   }, [text]);
   const [linked, link] = useState("");
   useEffect(() => {
-    link(new URLSearchParams(location.search).get("id") || "");
+    const sp = new URLSearchParams(location.search);
+    link(sp.get("id") || "");
+    const t = sp.get("tab")?.toUpperCase();
+    if (
+      t &&
+      [
+        "FOR_YOU",
+        "LATEST",
+        "FOLLOWING",
+        "DISTRICT",
+        "STATE",
+        "NATIONAL",
+        "SAVED",
+      ].includes(t)
+    ) {
+      set(t);
+    }
   }, []);
+  function selectTab(next: string) {
+    set(next);
+    view("");
+    link("");
+    const url = new URL(location.href);
+    url.searchParams.set("tab", next);
+    url.searchParams.delete("id");
+    history.replaceState(null, "", url.toString());
+  }
   const path =
     "/posts?audience=" +
     tab +
@@ -79,11 +105,7 @@ export default function Community() {
             <button
               key={t}
               aria-pressed={tab === t}
-              onClick={() => {
-                set(t);
-                view("");
-                link("");
-              }}
+              onClick={() => selectTab(t)}
             >
               {label(t)}
             </button>
@@ -155,6 +177,7 @@ export default function Community() {
                   });
                   resetPhoto((n) => n + 1);
                   f.reset();
+                  if (typeof window !== "undefined") localStorage.removeItem("pg-post-draft");
                   bump((n) => n + 1);
                   return "Published to " + label(audience);
                 });
@@ -165,7 +188,11 @@ export default function Community() {
                 <textarea
                   required
                   name="body"
-                  placeholder="Share a highlight or find a teammate…"
+                  defaultValue={typeof window !== "undefined" ? localStorage.getItem("pg-post-draft") || "" : ""}
+                  onChange={(e) => {
+                    if (typeof window !== "undefined") localStorage.setItem("pg-post-draft", e.target.value);
+                  }}
+                  placeholder="Share a highlight, match call, or find a teammate…"
                   maxLength={2000}
                 />
               </label>
@@ -314,8 +341,10 @@ function Timeline({
         </div>
       )}
       {busy && (
-        <div className="skeleton" role="status">
-          Loading posts…
+        <div role="status" className="flow">
+          <span className="sr-only">Loading posts…</span>
+          <SkeletonCard variant="feed" />
+          <SkeletonCard variant="feed" />
         </div>
       )}
       {failure && (
@@ -411,13 +440,13 @@ function Story({
       <div className="between">
         <div className="row">
           <button
-            className="react"
+            className={"react likeBtn" + (p.liked ? " is-liked" : "")}
             aria-label={"Like " + p.likes}
             aria-pressed={p.liked}
             disabled={!user || a.busy}
             onClick={() => toggle("like")}
           >
-            <Icon name="heart" />
+            <Icon name="heart" filled={p.liked} />
             {p.likes}
           </button>
           <button
@@ -426,17 +455,17 @@ function Story({
             aria-expanded={open}
             onClick={() => expand(!open)}
           >
-            <Icon name="chat" />
+            <Icon name="comment" />
             {p.comments} {p.comments === 1 ? "reply" : "replies"}
           </button>
           <button
-            className="react"
+            className={"react saveBtn" + (p.saved ? " is-saved" : "")}
             aria-label="Bookmark"
             aria-pressed={p.saved}
             disabled={!user || a.busy}
             onClick={() => toggle("bookmark")}
           >
-            <Icon name="bookmark" />
+            <Icon name="bookmark" filled={p.saved} />
           </button>
           <button
             className="inline"

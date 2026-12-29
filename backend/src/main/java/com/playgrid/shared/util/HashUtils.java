@@ -46,9 +46,13 @@ public final class HashUtils {
     }
 
     public static String shortCode(String prefix) {
-        byte[] bytes = new byte[4];
+        byte[] bytes = new byte[5];
         RANDOM.nextBytes(bytes);
-        int val = ((bytes[0] & 0x7F) << 24) | ((bytes[1] & 0xFF) << 16) | ((bytes[2] & 0xFF) << 8) | (bytes[3] & 0xFF);
-        return prefix + "-" + String.format("%06d", val % 1_000_000);
+        StringBuilder sb = new StringBuilder(prefix.length() + 11);
+        sb.append(prefix).append('-');
+        for (byte b : bytes) {
+            sb.append(String.format("%02X", b));
+        }
+        return sb.toString();
     }
 }

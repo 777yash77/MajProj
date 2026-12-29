@@ -21,6 +21,10 @@ public class SseNotificationHub {
         SseEmitter emitter = new SseEmitter(10 * 60 * 1000L);
         emittersByUser.compute(userId, (key, existing) -> {
             List<SseEmitter> active = existing == null ? new CopyOnWriteArrayList<>() : existing;
+            while (active.size() >= 5) {
+                SseEmitter oldest = active.remove(0);
+                try { oldest.complete(); } catch (Exception ignored) {}
+            }
             active.add(emitter);
             return active;
         });

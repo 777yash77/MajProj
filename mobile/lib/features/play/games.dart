@@ -69,7 +69,7 @@ class _Games extends ConsumerState<Games> {
       sideSize = '5',
       size = '1',
       radius = '25',
-      mode = 'Solo';
+      mode = 'FREE_AGENT';
   bool partner = false;
   @override
   Widget build(BuildContext context) {
@@ -152,32 +152,45 @@ class _Games extends ConsumerState<Games> {
                           Field('Public court name', place, (v) => place = v)
                       ] else ...[
                         Choice(
-                            'Participation',
+                            'How are you joining?',
                             const {
-                              'Solo': 'Solo',
-                              'Group': 'Group',
-                              'Team': 'Team'
+                              'FREE_AGENT': 'Join alone (free agent)',
+                              'GROUP': 'Bring a group',
+                              'TEAM': 'Full team'
                             },
                             mode,
-                            (v) => setState(() => mode = v)),
+                            (v) => setState(() {
+                              mode = v;
+                              if (v != 'TEAM' && intent == 'RANKED') {
+                                intent = 'FRIENDLY';
+                              }
+                            })),
+                        if (mode == 'FREE_AGENT')
+                          Text(
+                              '$s is played in full sides, not 1v1. Joining alone puts you in a pickup pool to form teams.'),
                         Field('Players per side', sideSize, (v) => sideSize = v,
                             numeric: true),
-                        if (mode == 'Group')
-                          Field('Number of players', size, (v) => size = v,
+                        if (mode == 'GROUP')
+                          Field('Group size (2+)', size, (v) => size = v,
                               numeric: true),
-                        if (mode == 'Team')
+                        if (mode == 'TEAM')
                           Remote(
                               '/teams/mine',
                               (data) => Choice('Team', names(data), team,
                                   (v) => setState(() => team = v))),
                         Choice(
                             'Play style',
-                            const {
-                              'FRIENDLY': 'Recreational',
-                              'RANKED': 'Competitive'
-                            },
+                            mode == 'TEAM'
+                                ? const {
+                                    'FRIENDLY': 'Recreational',
+                                    'RANKED': 'Competitive (Ranked)'
+                                  }
+                                : const {
+                                    'FRIENDLY': 'Recreational',
+                                    'PRACTICE': 'Practice'
+                                  },
                             intent,
-                            (v) => intent = v),
+                            (v) => setState(() => intent = v)),
                         Field('Radius (km)', radius, (v) => radius = v,
                             numeric: true)
                       ],
@@ -211,20 +224,33 @@ class _Games extends ConsumerState<Games> {
                           });
                           return 'Invitation saved. Payment is coordinated directly.';
                         }
-                        if (mode == 'Team' && team == null)
+                        if (mode == 'TEAM' && team == null)
                           return 'Select a team first.';
+                        final parsedSide = int.tryParse(sideSize);
+                        final parsedRadius = int.tryParse(radius);
+                        final parsedGroup = int.tryParse(size) ?? 1;
+                        if (parsedSide == null || parsedSide < 2 || parsedSide > 30) {
+                          return 'Enter players per side between 2 and 30.';
+                        }
+                        if (mode == 'GROUP' && (parsedGroup < 2 || parsedGroup > parsedSide)) {
+                          return 'Group size must be between 2 and $parsedSide.';
+                        }
+                        if (parsedRadius == null || parsedRadius < 1) {
+                          return 'Enter a valid radius in km.';
+                        }
                         final result =
                             await api.post('/play-now/requests', body: {
                           'sportFormatId': id,
-                          'playersPerSide': int.parse(sideSize),
-                          'intent': intent,
+                          'playersPerSide': parsedSide,
+                          'entryMode': mode,
+                          'intent': mode != 'TEAM' && intent == 'RANKED' ? 'FRIENDLY' : intent,
                           'districtId': p['districtId'],
-                          'maxRadiusKm': int.parse(radius),
+                          'maxRadiusKm': parsedRadius,
                           'windowStartAt': utc(date, start),
                           'windowEndAt': utc(date, end),
                           'maxPricePerPersonPaise': money(amount),
-                          if (mode == 'Group') 'groupSize': int.parse(size),
-                          if (mode == 'Team') 'teamId': team
+                          if (mode == 'GROUP') 'groupSize': parsedGroup,
+                          if (mode == 'TEAM') 'teamId': team
                         });
                         return "Saved · ${result['matchingOpenChallenges'].length} open games · estimate ${formatInrPaise(result['budgetEstimate']['perPersonMaxPaise'])} each.";
                       }, refresh: const ['/courts'])

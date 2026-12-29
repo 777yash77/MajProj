@@ -21,6 +21,7 @@ import {
   Icon,
   Status,
 } from "@/components/ui";
+import { MatchProgressTimeline, GeoCheckInVisual } from "@/components/motion";
 import { Score } from "@/components/Sports";
 import { formatInr, formatIst } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
@@ -100,18 +101,29 @@ function Centre() {
         <Agreement reload={refresh} />
       ) : id && f ? (
         <div key={id} className="stack">
+          <MatchProgressTimeline status={prep.data?.status || f.status} />
           <section className="card">
             <Score f={f} />
           </section>
           <Result load={prep}>
-            {(p) => <Room f={f} p={p} refresh={refresh} />}
+            {(p) => (
+              <>
+                <GeoCheckInVisual
+                  verified={["READY_TO_START", "IN_PROGRESS", "COMPLETED", "VERIFIED"].includes(p.status)}
+                  radiusMetres={p.radius}
+                  statusText={
+                    p.windowOpen
+                      ? "Check-in window is open — verify at the ground."
+                      : "Check-in opens 30 minutes before kickoff."
+                  }
+                />
+                <Room f={f} p={p} refresh={refresh} />
+              </>
+            )}
           </Result>
-          {[
-            "IN_PROGRESS",
-            "RESULT_PENDING",
-            "CHECK_IN_OPEN",
-            "SCHEDULED",
-          ].includes(f.status) && <ScoreForm f={f} refresh={refresh} />}
+          {["IN_PROGRESS", "RESULT_PENDING", "CHECK_IN_OPEN"].includes(
+            f.status,
+          ) && <ScoreForm f={f} refresh={refresh} />}
         </div>
       ) : (
         <Result

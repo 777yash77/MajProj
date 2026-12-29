@@ -1,20 +1,50 @@
 "use client";
-import { Suspense } from "react";
+import { Suspense, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { useAuth } from "@/lib/auth";
-import { useData, useAction, fields, send } from "@/lib/data";
-import { Crest, Heading, Feedback, Result, Status } from "@/components/ui";
+import { apiFetch, formatIst } from "@/lib/api";
+import { useData, useAction, fields, send, resolveMedia, label } from "@/lib/data";
+import { Crest, Heading, Feedback, Result, Status, Icon, RankEmblem } from "@/components/ui";
+import { preparePhoto } from "@/components/SportPhoto";
+
+const PROFILE_THEMES = ["CLASSIC", "STADIUM", "MIDNIGHT", "MINIMAL", "COMPETITIVE", "COMMUNITY"] as const;
+const ACCENT_PRESETS = [
+  ["PITCH_GREEN", "Pitch Green"],
+  ["ELECTRIC_LIME", "Electric Lime"],
+  ["ROYAL_BLUE", "Royal Blue"],
+  ["CRIMSON", "Crimson"],
+  ["AMBER", "Amber"],
+  ["SLATE", "Slate"],
+] as const;
+const LAYOUT_MODES = ["BALANCED", "COMPACT", "SHOWCASE"] as const;
+
 type Player = {
-  displayName: string;
+  userId: string;
   publicPlayerId: string;
+  displayName: string;
+  username?: string | null;
+  avatarUrl?: string | null;
+  coverUrl?: string | null;
   bio: string;
   sportsCsv: string;
   positionsCsv: string;
   experienceBand: string;
   availabilityNote: string;
+  tempAvailability?: string | null;
+  jerseyNumber?: number | null;
+  preferredHandFoot?: string | null;
   recruitmentOpen: boolean;
+  lookingForTeam?: boolean;
+  availableAsGuest?: boolean;
+  profileVisibility?: string;
   allowDirectChat: boolean;
+  showStatsPublic?: boolean;
+  profileTheme?: string;
+  accentPreset?: string;
+  profileLayout?: string;
+  featuredTeamId?: string | null;
+  pinnedPostId?: string | null;
   activeTeams: string[];
   stats?: {
     appearances: number;
@@ -22,8 +52,42 @@ type Player = {
     wins: number;
     draws: number;
     losses: number;
+    winRatePct?: number;
   };
 };
+
+type Overview = {
+  privateProfile: boolean;
+  posts: { id: string; body: string; sportCode: string; postType: string; createdAt: string }[];
+  matches: { id: string; fixtureRef: string; homeTeamName: string; awayTeamName: string; homeScore: number; awayScore: number; status: string; startAt: string }[];
+  followers: number;
+  followingCount: number;
+  isFollowing: boolean;
+};
+
+type CompletionStep = {
+  code: string;
+  label: string;
+  weight: number;
+  coins: number;
+  completed: boolean;
+  claimed: boolean;
+  fieldAnchor: string;
+};
+
+type CompletionStatus = {
+  percentage: number;
+  completedSteps: number;
+  totalSteps: number;
+  coinsEarnedProfile: number;
+  coinsRemainingProfile: number;
+  nextActionCode?: string | null;
+  nextActionMessage?: string | null;
+  steps: CompletionStep[];
+};
+
+type Tab = "OVERVIEW" | "POSTS" | "TEAMS" | "HISTORY" | "ACHIEVEMENTS" | "EDIT";
+
 export default function Profile() {
   return (
     <Suspense>
@@ -31,137 +95,604 @@ export default function Profile() {
     </Suspense>
   );
 }
+
 function PlayerView() {
-  const { user } = useAuth(),
-    id = useSearchParams().get("id") || user?.userId,
-    p = useData<Player>("/players/" + encodeURIComponent(id || "")),
-    a = useAction();
+  const { user } = useAuth();
+  const params = useSearchParams();
+  const id = params.get("id") || user?.userId;
+  const isSelf = !!id && id === user?.userId;
+  const requestedTab = params.get("tab");
+  const focusField = params.get("focus");
+  const p = useData<Player>(id ? "/players/" + encodeURIComponent(id) : null);
+  const ov = useData<Overview>(id ? "/players/" + encodeURIComponent(id) + "/overview" : null);
+  const comp = useData<CompletionStatus>(isSelf ? "/rewards/profile-completion" : null);
+  const a = useAction();
+  const [tab, setTab] = useState<Tab>(
+    requestedTab === "EDIT" && isSelf ? "EDIT" : "OVERVIEW",
+  );
+  const [previewTheme, setPreviewTheme] = useState<string | null>(null);
+  const [previewAccent, setPreviewAccent] = useState<string | null>(null);
+  const [previewLayout, setPreviewLayout] = useState<string | null>(null);
+  const [dirty, setDirty] = useState(false);
+  const [dismissedCard, setDismissedCard] = useState(false);
+  const photoInput = useRef<HTMLInputElement>(null);
+  const coverInput = useRef<HTMLInputElement>(null);
+
+  function completion(v: Player) {
+    if (comp.data) return comp.data.percentage;
+    const checks = [
+      !!v.displayName,
+      !!v.username,
+      !!v.avatarUrl,
+      !!v.coverUrl,
+      !!v.bio,
+      !!v.sportsCsv,
+      !!v.positionsCsv,
+      !!v.availabilityNote,
+    ];
+    return Math.round((checks.filter(Boolean).length / checks.length) * 100);
+  }
+
   return (
     <>
-      <Heading title="Player profile" kicker="Sports résumé">
-        <Link href="/onboarding" className="btn">
-          Sport preferences
-        </Link>
+      <Heading title="Profile" kicker="Sports résumé & settings">
+        <div className="row">
+          <Link href="/onboarding" className="btn secondary">
+            Sport preferences
+          </Link>
+          <button
+            type="button"
+            className="btn secondary"
+            onClick={() =>
+              a.run(async () => {
+                if (typeof navigator !== "undefined" && navigator.clipboard && id) {
+                  await navigator.clipboard.writeText(`${window.location.origin}/profile?id=${id}`);
+                  return "Profile link copied.";
+                }
+                return "Share this page URL from your browser.";
+              })
+            }
+          >
+            Share
+          </button>
+          <Link href="/teams" className="btn">
+            Teams &amp; clubs
+          </Link>
+        </div>
       </Heading>
       <Feedback state={a} />
       <Result load={p}>
-        {(v) => (
-          <div className="split">
-            <div className="stack">
-              <section className="card flow">
-                <div className="row">
-                  <Crest name={v.displayName} />
-                  <h2>{v.displayName}</h2>
-                  <small>{v.publicPlayerId}</small>
+        {(v) => {
+          const pct = completion(v);
+          const safeCover = resolveMedia(v.coverUrl);
+          const activeTheme = previewTheme || v.profileTheme || "CLASSIC";
+          const activeAccent = previewAccent || v.accentPreset || "PITCH_GREEN";
+          const activeLayout = previewLayout || v.profileLayout || "BALANCED";
+          const pinnedPost = v.pinnedPostId ? ov.data?.posts?.find((x) => x.id === v.pinnedPostId) : undefined;
+          return (
+            <div
+              className={`stack pgProfileShell pgTheme-${activeTheme} pgAccent-${activeAccent}`}
+              data-layout={activeLayout}
+            >
+              <section className="card" style={{ padding: 0, overflow: "hidden" }}>
+                <div
+                  className="profileCover"
+                  style={
+                    safeCover
+                      ? { backgroundImage: `linear-gradient(180deg, rgba(16,24,32,.15), rgba(16,24,32,.65)), url(${safeCover})` }
+                      : { backgroundImage: "var(--p-banner)" }
+                  }
+                >
+                  {isSelf && (
+                    <div className="row" style={{ position: "absolute", right: 14, top: 14 }}>
+                      <input
+                        ref={coverInput}
+                        type="file"
+                        accept="image/jpeg,image/png,image/webp"
+                        className="srFile"
+                        id="player-cover-file"
+                        onChange={(e) => {
+                          const file = e.target.files?.[0];
+                          if (!file) return;
+                          a.run(async () => {
+                            const photo = await preparePhoto(file);
+                            if (!photo) return;
+                            await send("/me/profile/cover", { photo }, "PUT");
+                            if (coverInput.current) coverInput.current.value = "";
+                            p.reload();
+                            comp.reload();
+                            return "Cover photo updated.";
+                          });
+                        }}
+                      />
+                      <label htmlFor="player-cover-file" className="attachBtn" style={{ background: "rgba(16,24,32,.78)", color: "#fff", borderColor: "rgba(255,255,255,.3)" }}>
+                        <Icon name="image" size={16} /> Cover
+                      </label>
+                    </div>
+                  )}
                 </div>
-                <p>{v.bio}</p>
-                <strong>Self-described</strong>
-                <div className="row">
-                  {[
-                    v.sportsCsv,
-                    v.positionsCsv,
-                    v.experienceBand,
-                    v.recruitmentOpen ? "Open to teams" : "",
-                  ]
-                    .filter(Boolean)
-                    .map((t) => (
-                      <Status key={t} value={t} />
-                    ))}
-                </div>
-                {v.availabilityNote}
-                <h3>Team memberships</h3>
-                {v.activeTeams.join(" · ") || "No permanent teams."}
-                <Link className="inline" href="/teams">
-                  Browse teams →
-                </Link>
-              </section>
-              <section className="card flow">
-                <h2>Verified record</h2>
-                {v.stats ? (
-                  <div className="metrics">
-                    {Object.entries(v.stats)
-                      .filter(([k]) => k !== "winRatePct")
-                      .map(([k, n]) => (
-                        <div key={k}>
-                          <small>
-                            {k === "guestAppearances" ? "Guest appearances" : k}
-                          </small>
-                          <strong>{n}</strong>
+                <div className="pad flow">
+                  <div className="between">
+                    <div className="row">
+                      <Crest name={v.displayName} src={v.avatarUrl} size={76} />
+                      <div>
+                        <h2>{v.displayName}</h2>
+                        <small>
+                          {v.username ? `@${v.username} · ` : ""}
+                          {v.publicPlayerId}
+                          {v.jerseyNumber != null ? ` · #${v.jerseyNumber}` : ""}
+                          {v.preferredHandFoot ? ` · ${v.preferredHandFoot}` : ""}
+                        </small>
+                        <div className="row" style={{ gap: 6, marginTop: 6 }}>
+                          {v.lookingForTeam && <span className="rolePill">Looking for team</span>}
+                          {v.availableAsGuest && <span className="rolePill">Available as guest</span>}
+                          {v.tempAvailability && <Status value={v.tempAvailability} />}
                         </div>
-                      ))}
+                      </div>
+                    </div>
+                    <div className="row">
+                      {ov.data && (
+                        <small>
+                          <strong>{ov.data.followers}</strong> followers · <strong>{ov.data.followingCount}</strong> following
+                        </small>
+                      )}
+                      {user && !isSelf && (
+                        <button
+                          className={ov.data?.isFollowing ? "btn secondary" : "btn lime"}
+                          disabled={a.busy}
+                          onClick={() =>
+                            a.run(async () => {
+                              await send("/social/follow", {
+                                kind: "PLAYER",
+                                targetId: v.userId,
+                                active: !ov.data?.isFollowing,
+                              });
+                              ov.reload();
+                            })
+                          }
+                        >
+                          {ov.data?.isFollowing ? "Following" : "Follow"}
+                        </button>
+                      )}
+                      {isSelf && (
+                        <button className="btn lime" onClick={() => setTab("EDIT")}>
+                          <Icon name="edit" size={16} /> Edit profile
+                        </button>
+                      )}
+                    </div>
                   </div>
-                ) : (
-                  "Stats are private."
-                )}
+                  {isSelf && pct < 100 && !dismissedCard && (
+                    <div className="item compact flow" role="region" aria-label="Profile completion">
+                      <div className="between">
+                        <div>
+                          <strong>Your sports profile is {pct}% complete</strong>
+                          <small style={{ display: "block" }}>
+                            {comp.data?.nextActionMessage || "Complete missing fields to unlock PlayGrid Coins."}
+                          </small>
+                        </div>
+                        <div className="row" style={{ gap: 6 }}>
+                          <Link href="/rewards" className="btn secondary">Rewards</Link>
+                          <button type="button" className="btn lime" onClick={() => setTab("EDIT")}>Complete profile</button>
+                          <button
+                            type="button"
+                            className="inline"
+                            onClick={() => setDismissedCard(true)}
+                            aria-label="Hide profile completion prompt"
+                          >
+                            Hide
+                          </button>
+                        </div>
+                      </div>
+                      <div className="pgCompletionBar" role="progressbar" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100}>
+                        <div className="pgCompletionFill" style={{ width: `${pct}%` }} />
+                      </div>
+                      {comp.data && (
+                        <small>
+                          {comp.data.coinsEarnedProfile} coins earned · {comp.data.coinsRemainingProfile} coins remaining (non-monetary; never affects rankings).
+                        </small>
+                      )}
+                    </div>
+                  )}
+                  {isSelf && pct === 100 && comp.data && (
+                    <div className="row" style={{ gap: 8 }}>
+                      <span className="rolePill">100% Profile Complete</span>
+                      <Link href="/rewards" className="inline">View rewards &amp; coins →</Link>
+                    </div>
+                  )}
+                  <nav className="row workspaceNav" aria-label="Profile sections">
+                    {(
+                      [
+                        ["OVERVIEW", "Overview"],
+                        ["POSTS", "Posts"],
+                        ["TEAMS", "Teams"],
+                        ["HISTORY", "Matches"],
+                        ["ACHIEVEMENTS", "Achievements"],
+                        ...(isSelf ? ([["EDIT", "Customize & settings"]] as const) : []),
+                      ] as const
+                    ).map(([key, title]) => (
+                      <button
+                        key={key}
+                        type="button"
+                        className="tabLink"
+                        aria-current={tab === key ? "page" : undefined}
+                        onClick={() => setTab(key)}
+                      >
+                        {title}
+                      </button>
+                    ))}
+                  </nav>
+                </div>
               </section>
+
+              {tab === "OVERVIEW" && (
+                <div className="split">
+                  <section className="card flow">
+                    <h3>About</h3>
+                    <p>{v.bio || "No bio added yet."}</p>
+                    <div className="row">
+                      {[v.sportsCsv, v.positionsCsv, v.experienceBand]
+                        .filter(Boolean)
+                        .map((t) => (
+                          <Status key={t} value={t} />
+                        ))}
+                    </div>
+                    {v.availabilityNote && (
+                      <small><strong>Availability:</strong> {v.availabilityNote}</small>
+                    )}
+                    {pinnedPost && (
+                      <div className="item compact">
+                        <small><Icon name="pin" size={13} /> Pinned post · {formatIst(pinnedPost.createdAt)}</small>
+                        <p>{pinnedPost.body}</p>
+                      </div>
+                    )}
+                    <div className="row">
+                      <Link className="inline" href="/teams">Browse teams →</Link>
+                      <Link className="inline" href="/messages">Messages →</Link>
+                    </div>
+                  </section>
+                  <section className="card flow">
+                    <h3>Verified record</h3>
+                    {v.stats ? (
+                      <div className="metrics">
+                        {Object.entries(v.stats)
+                          .filter(([k]) => k !== "winRatePct")
+                          .map(([k, n]) => (
+                            <div key={k}>
+                              <small>
+                                {k === "guestAppearances"
+                                  ? "Guest games"
+                                  : k.charAt(0).toUpperCase() + k.slice(1)}
+                              </small>
+                              <strong>{n}</strong>
+                            </div>
+                          ))}
+                      </div>
+                    ) : (
+                      <p className="muted">Statistics are set to private.</p>
+                    )}
+                  </section>
+                </div>
+              )}
+
+              {tab === "POSTS" && (
+                <section className="card flow">
+                  <h3>Posts</h3>
+                  {ov.data?.posts?.length ? (
+                    ov.data.posts.map((post) => (
+                      <article key={post.id} className="item compact">
+                        <small>{label(post.sportCode || "GENERAL")} · {label(post.postType)} · {formatIst(post.createdAt)}</small>
+                        <p>{post.body}</p>
+                      </article>
+                    ))
+                  ) : (
+                    <p className="muted">No public posts yet. Share highlights from Community.</p>
+                  )}
+                </section>
+              )}
+
+              {tab === "TEAMS" && (
+                <section className="card flow">
+                  <h3>Permanent teams ({v.activeTeams.length}/3)</h3>
+                  <p>{v.activeTeams.join(" · ") || "No permanent teams yet."}</p>
+                  <small>Temporary guest appearances do not count toward the 3-team limit.</small>
+                  <Link href="/teams" className="btn secondary" style={{ width: "fit-content" }}>
+                    Manage teams
+                  </Link>
+                </section>
+              )}
+
+              {tab === "HISTORY" && (
+                <section className="card flow">
+                  <h3>Verified match history</h3>
+                  {ov.data?.matches?.length ? (
+                    ov.data.matches.map((m) => (
+                      <Link key={m.id} href={"/matches?id=" + m.id} className="between item">
+                        <span>
+                          <strong>{m.homeTeamName}</strong>{" "}
+                          {m.status === "VERIFIED" ? `${m.homeScore}–${m.awayScore}` : "vs"}{" "}
+                          <strong>{m.awayTeamName}</strong>
+                          <small>{m.fixtureRef} · {formatIst(m.startAt)}</small>
+                        </span>
+                        <Status value={m.status} />
+                      </Link>
+                    ))
+                  ) : (
+                    <p className="muted">Verified match participation appears here after check-in.</p>
+                  )}
+                </section>
+              )}
+
+              {tab === "ACHIEVEMENTS" && (
+                <section className="card flow">
+                  <h3>Earned emblems &amp; milestones</h3>
+                  <small>Badges come strictly from verified PlayGrid activity — never manually edited.</small>
+                  <div className="row">
+                    {(v.stats?.appearances || 0) >= 1 && <RankEmblem tier="RELIABLE_OPPONENT" />}
+                    {(v.stats?.wins || 0) >= 3 && <RankEmblem tier="RISING_TEAM" />}
+                    {(v.stats?.appearances || 0) >= 5 && <RankEmblem tier="SILVER" />}
+                    {(v.stats?.appearances || 0) >= 10 && <RankEmblem tier="GOLD" />}
+                    {(ov.data?.posts?.length || 0) >= 1 && <RankEmblem tier="COMMUNITY_CONTRIBUTOR" />}
+                    {pct === 100 && <RankEmblem tier="FAIR_PLAY" />}
+                  </div>
+                  {(v.stats?.appearances || 0) === 0 && (ov.data?.posts?.length || 0) === 0 && (
+                    <p className="muted">Complete a verified match or publish a community post to unlock your first emblem.</p>
+                  )}
+                </section>
+              )}
+
+              {tab === "EDIT" && isSelf && (
+                <section className="card flow">
+                  <div className="between">
+                    <h3>Customize profile &amp; privacy</h3>
+                    {dirty && <span className="rolePill">Unsaved changes</span>}
+                  </div>
+                  <div className="row">
+                    <Crest name={v.displayName} src={v.avatarUrl} size={64} />
+                    <div className="compact">
+                      <input
+                        ref={photoInput}
+                        type="file"
+                        accept="image/jpeg,image/png,image/webp"
+                        className="srFile"
+                        id="player-avatar-file"
+                        onChange={(e) => {
+                          const file = e.target.files?.[0];
+                          if (!file) return;
+                          a.run(async () => {
+                            const photo = await preparePhoto(file);
+                            if (!photo) return;
+                            await send("/me/profile/photo", { photo }, "PUT");
+                            if (photoInput.current) photoInput.current.value = "";
+                            p.reload();
+                            comp.reload();
+                            return "Profile picture updated.";
+                          });
+                        }}
+                      />
+                      <div className="row">
+                        <label htmlFor="player-avatar-file" className="attachBtn">
+                          <Icon name="image" size={16} /> Upload avatar
+                        </label>
+                        {v.avatarUrl && (
+                          <button
+                            type="button"
+                            className="inline"
+                            disabled={a.busy}
+                            onClick={() =>
+                              a.run(async () => {
+                                await apiFetch("/me/profile/photo", { method: "DELETE" });
+                                p.reload();
+                                return "Profile photo removed.";
+                              })
+                            }
+                          >
+                            Remove
+                          </button>
+                        )}
+                      </div>
+                      <small>EXIF-stripped and compressed on the server.</small>
+                    </div>
+                  </div>
+                  <form
+                    className="flow"
+                    onChange={() => setDirty(true)}
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      const data = fields(e.currentTarget);
+                      a.run(async () => {
+                        await send(
+                          "/me/profile",
+                          {
+                            displayName: data.displayName,
+                            username: data.username,
+                            bio: data.bio,
+                            sportsCsv: data.sportsCsv,
+                            positionsCsv: data.positionsCsv,
+                            experienceBand: data.experienceBand,
+                            availabilityNote: data.availabilityNote,
+                            tempAvailability: data.tempAvailability,
+                            jerseyNumber: data.jerseyNumber ? Number(data.jerseyNumber) : null,
+                            preferredHandFoot: data.preferredHandFoot,
+                            profileVisibility: data.profileVisibility,
+                            recruitmentOpen: !!data.recruitmentOpen,
+                            lookingForTeam: !!data.lookingForTeam,
+                            availableAsGuest: !!data.availableAsGuest,
+                            showStatsPublic: !!data.showStatsPublic,
+                            allowDirectChat: !!data.allowDirectChat,
+                            profileTheme: activeTheme,
+                            accentPreset: activeAccent,
+                            profileLayout: activeLayout,
+                            pinnedPostId: data.pinnedPostId || undefined,
+                            clearPinnedPost: !data.pinnedPostId && !!v.pinnedPostId,
+                          },
+                          "PUT",
+                        );
+                        setDirty(false);
+                        setPreviewTheme(null);
+                        setPreviewAccent(null);
+                        setPreviewLayout(null);
+                        p.reload();
+                        comp.reload();
+                        setTab("OVERVIEW");
+                        return "Profile appearance and settings saved.";
+                      });
+                    }}
+                  >
+                    <div className="compact flow">
+                      <small><strong>Live profile theme preview</strong> (changes reflect in header immediately)</small>
+                      <div className="segments">
+                        {PROFILE_THEMES.map((t) => (
+                          <button
+                            key={t}
+                            type="button"
+                            aria-pressed={activeTheme === t}
+                            onClick={() => { setPreviewTheme(t); setDirty(true); }}
+                          >
+                            {label(t)}
+                          </button>
+                        ))}
+                      </div>
+                      <div className="two">
+                        <label>
+                          Accent color (contrast-safe)
+                          <select
+                            value={activeAccent}
+                            onChange={(e) => { setPreviewAccent(e.target.value); setDirty(true); }}
+                          >
+                            {ACCENT_PRESETS.map(([code, title]) => (
+                              <option key={code} value={code}>{title}</option>
+                            ))}
+                          </select>
+                        </label>
+                        <label>
+                          Layout density
+                          <select
+                            value={activeLayout}
+                            onChange={(e) => { setPreviewLayout(e.target.value); setDirty(true); }}
+                          >
+                            {LAYOUT_MODES.map((m) => (
+                              <option key={m} value={m}>{label(m)}</option>
+                            ))}
+                          </select>
+                        </label>
+                      </div>
+                      {ov.data?.posts && ov.data.posts.length > 0 && (
+                        <label>
+                          Pinned post
+                          <select name="pinnedPostId" defaultValue={v.pinnedPostId || ""}>
+                            <option value="">None</option>
+                            {ov.data.posts.map((post) => (
+                              <option key={post.id} value={post.id}>
+                                {post.body.slice(0, 64)}
+                              </option>
+                            ))}
+                          </select>
+                        </label>
+                      )}
+                    </div>
+                    <div className="two">
+                      <label>
+                        Display name
+                        <input name="displayName" required maxLength={80} defaultValue={v.displayName} />
+                      </label>
+                      <label>
+                        Unique username
+                        <input name="username" maxLength={32} pattern="[a-zA-Z0-9_]{3,32}" placeholder="e.g. aravind_fc" defaultValue={v.username || ""} />
+                      </label>
+                    </div>
+                    <label>
+                      Biography
+                      <textarea name="bio" rows={3} maxLength={500} defaultValue={v.bio || ""} placeholder="Your play style, favorite moments, or what teams you're looking for." />
+                    </label>
+                    <div className="two">
+                      <label>
+                        Preferred sports
+                        <input name="sportsCsv" defaultValue={v.sportsCsv || ""} placeholder="FOOTBALL,CRICKET" />
+                      </label>
+                      <label>
+                        Positions
+                        <input name="positionsCsv" defaultValue={v.positionsCsv || ""} placeholder="Midfielder, Keeper" />
+                      </label>
+                      <label>
+                        Skill level
+                        <select name="experienceBand" defaultValue={v.experienceBand || "INTERMEDIATE"}>
+                          <option value="BEGINNER">Beginner</option>
+                          <option value="INTERMEDIATE">Intermediate</option>
+                          <option value="COMPETITIVE">Competitive</option>
+                          <option value="SEMI_PRO">Semi-Pro</option>
+                        </select>
+                      </label>
+                      <label>
+                        Profile visibility
+                        <select name="profileVisibility" defaultValue={v.profileVisibility || "PUBLIC"}>
+                          <option value="PUBLIC">Public</option>
+                          <option value="PLAYERS_ONLY">Signed-in players only</option>
+                          <option value="PRIVATE">Private</option>
+                        </select>
+                      </label>
+                      <label>
+                        Jersey number (0–99)
+                        <input name="jerseyNumber" type="number" min={0} max={99} defaultValue={v.jerseyNumber ?? ""} />
+                      </label>
+                      <label>
+                        Preferred foot / hand
+                        <input name="preferredHandFoot" maxLength={30} defaultValue={v.preferredHandFoot || ""} placeholder="Right / Left / Both" />
+                      </label>
+                      <label>
+                        Regular availability
+                        <input name="availabilityNote" maxLength={140} defaultValue={v.availabilityNote || ""} placeholder="Weekday evenings, weekends" />
+                      </label>
+                      <label>
+                        Temporary status
+                        <input name="tempAvailability" maxLength={80} defaultValue={v.tempAvailability || ""} placeholder="Available This Weekend" />
+                      </label>
+                    </div>
+                    <div className="two">
+                      <label className="row"><input type="checkbox" name="recruitmentOpen" defaultChecked={v.recruitmentOpen} /> Open to recruitment</label>
+                      <label className="row"><input type="checkbox" name="lookingForTeam" defaultChecked={!!v.lookingForTeam} /> Looking for Team badge</label>
+                      <label className="row"><input type="checkbox" name="availableAsGuest" defaultChecked={!!v.availableAsGuest} /> Available as temporary guest</label>
+                      <label className="row"><input type="checkbox" name="allowDirectChat" defaultChecked={v.allowDirectChat} /> Allow direct messages</label>
+                      <label className="row"><input type="checkbox" name="showStatsPublic" defaultChecked={v.showStatsPublic ?? !!v.stats} /> Show verified stats publicly</label>
+                    </div>
+                    <div className="row">
+                      <button disabled={a.busy} className="btn lime">Save profile</button>
+                      <button
+                        type="button"
+                        className="btn secondary"
+                        disabled={a.busy}
+                        onClick={() =>
+                          a.run(async () => {
+                            await send("/rewards/profile-completion/review-privacy", {});
+                            comp.reload();
+                            return "Privacy preferences reviewed.";
+                          })
+                        }
+                      >
+                        Confirm privacy review (+10 coins)
+                      </button>
+                      <button
+                        type="button"
+                        className="btn secondary"
+                        disabled={a.busy}
+                        onClick={() => {
+                          setPreviewTheme("CLASSIC");
+                          setPreviewAccent("PITCH_GREEN");
+                          setPreviewLayout("BALANCED");
+                          setDirty(true);
+                        }}
+                      >
+                        Reset theme
+                      </button>
+                    </div>
+                    {focusField && (
+                      <small>Suggested field to complete: <strong>{focusField}</strong></small>
+                    )}
+                  </form>
+                </section>
+              )}
             </div>
-            {id === user?.userId && (
-              <form
-                className="card flow"
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  const data = fields(e.currentTarget);
-                  a.run(async () => {
-                    await send(
-                      "/me/profile",
-                      {
-                        ...data,
-                        recruitmentOpen: !!data.recruitmentOpen,
-                        showStatsPublic: !!data.showStatsPublic,
-                        allowDirectChat: !!data.allowDirectChat,
-                      },
-                      "PUT",
-                    );
-                    p.reload();
-                    return "Profile updated.";
-                  });
-                }}
-              >
-                <h2>Edit profile</h2>
-                {(
-                  [
-                    "bio",
-                    "sportsCsv",
-                    "positionsCsv",
-                    "availabilityNote",
-                  ] as const
-                ).map((k, i) => (
-                  <label key={k}>
-                    {["Bio", "Sports", "Positions", "Availability"][i]}
-                    <input name={k} defaultValue={v[k] || ""} />
-                  </label>
-                ))}
-                <label className="row">
-                  <input
-                    type="checkbox"
-                    name="recruitmentOpen"
-                    defaultChecked={v.recruitmentOpen}
-                  />
-                  Open to recruitment
-                </label>
-                <label className="row">
-                  <input
-                    type="checkbox"
-                    name="allowDirectChat"
-                    defaultChecked={v.allowDirectChat}
-                  />
-                  Allow direct chat
-                </label>
-                <label className="row">
-                  <input
-                    type="checkbox"
-                    name="showStatsPublic"
-                    defaultChecked={!!v.stats}
-                  />
-                  Show stats publicly
-                </label>
-                <button disabled={a.busy} className="btn lime">
-                  Save profile
-                </button>
-              </form>
-            )}
-          </div>
-        )}
+          );
+        }}
       </Result>
     </>
   );

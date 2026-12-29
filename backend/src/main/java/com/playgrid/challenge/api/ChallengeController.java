@@ -60,16 +60,34 @@ public class ChallengeController {
     }
 
     @GetMapping
-    public List<Map<String, Object>> listOpen() {
+    public List<Map<String, Object>> listOpen(
+            @org.springframework.web.bind.annotation.RequestParam(required = false) UUID sportFormatId,
+            @org.springframework.web.bind.annotation.RequestParam(required = false) UUID districtId,
+            @org.springframework.web.bind.annotation.RequestParam(required = false) String status,
+            @org.springframework.web.bind.annotation.RequestParam(required = false) Long maxSharePaise
+    ) {
+        StringBuilder sql = new StringBuilder(
+                "SELECT c.id, c.challenge_ref, c.host_team_id, ht.name AS host_team_name, ht.reliability_score, c.target_team_id, c.sport_format_id, c.booking_id, c.venue_id, v.name AS venue_name, c.start_at, c.end_at, c.match_mode, c.total_cost_paise, c.opponent_share_paise, c.status, c.notes, c.expires_at " +
+                "FROM challenges c JOIN teams ht ON ht.id = c.host_team_id LEFT JOIN venues v ON v.id = c.venue_id WHERE 1=1");
+        java.util.List<Object> params = new java.util.ArrayList<>();
+        if (status != null && !status.isBlank()) {
+            if (!"ALL".equalsIgnoreCase(status)) {
+                sql.append(" AND c.status = ?");
+                params.add(status.trim().toUpperCase());
+            }
+        }
+        if (sportFormatId != null) { sql.append(" AND c.sport_format_id = ?"); params.add(sportFormatId); }
+        if (districtId != null) { sql.append(" AND ht.district_id = ?"); params.add(districtId); }
+        if (maxSharePaise != null && maxSharePaise >= 0) { sql.append(" AND c.opponent_share_paise <= ?"); params.add(maxSharePaise); }
+        sql.append(" ORDER BY c.created_at DESC LIMIT 50");
         return jdbc.query(
-                "SELECT c.id, c.challenge_ref, c.host_team_id, ht.name AS host_team_name, c.target_team_id, c.sport_format_id, c.booking_id, c.venue_id, v.name AS venue_name, c.start_at, c.end_at, c.match_mode, c.total_cost_paise, c.opponent_share_paise, c.status, c.notes, c.expires_at " +
-                "FROM challenges c JOIN teams ht ON ht.id = c.host_team_id LEFT JOIN venues v ON v.id = c.venue_id " +
-                "ORDER BY c.created_at DESC LIMIT 50",
+                sql.toString(),
                 (rs, i) -> Map.<String, Object>ofEntries(
                         Map.entry("id", SqlUuid.get(rs, "id")),
                         Map.entry("challengeRef", rs.getString("challenge_ref")),
                         Map.entry("hostTeamId", SqlUuid.get(rs, "host_team_id")),
                         Map.entry("hostTeamName", rs.getString("host_team_name")),
+                        Map.entry("hostReliability", rs.getInt("reliability_score")),
                         Map.entry("sportFormatId", SqlUuid.get(rs, "sport_format_id")),
                         Map.entry("matchMode", rs.getString("match_mode")),
                         Map.entry("venueName", rs.getString("venue_name") == null ? "" : rs.getString("venue_name")),
@@ -79,7 +97,7 @@ public class ChallengeController {
                         Map.entry("opponentSharePaise", rs.getLong("opponent_share_paise")),
                         Map.entry("status", rs.getString("status")),
                         Map.entry("notes", rs.getString("notes") == null ? "" : rs.getString("notes"))
-                )
+                ), params.toArray()
         );
     }
 
@@ -235,6 +253,17 @@ public class ChallengeController {
 
         UUID awayTeamId = (UUID) aRows.get(0)[0];
         UUID awayRepId = (UUID) aRows.get(0)[1];
+        // Prevent accepting a team that already has a conflicting active fixture in this window.
+        Integer conflict = jdbc.queryForObject("""
+                SELECT COUNT(*) FROM fixtures f
+                WHERE (f.home_team_id = ? OR f.away_team_id = ?)
+                  AND f.status NOT IN ('CANCELLED','EXPIRED','ABANDONED')
+                  AND f.start_at < ? AND f.end_at > ?
+                """, Integer.class, awayTeamId, awayTeamId,
+                java.sql.Timestamp.from((Instant) c[7]), java.sql.Timestamp.from((Instant) c[6]));
+        if (conflict != null && conflict > 0) {
+            throw ApiException.conflict("OPPONENT_CONFLICT", "Selected opponent already has a match scheduled during this window.");
+        }
         Instant now = clock.instant();
 
         jdbc.update("UPDATE challenges SET status = 'MATCHED', selected_application_id = ?, updated_at = ? WHERE id = ?",

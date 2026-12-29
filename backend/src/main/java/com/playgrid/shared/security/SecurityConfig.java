@@ -68,7 +68,7 @@ public class SecurityConfig {
                         // Short-lived signed evidence access link validates HMAC signature + expiry directly
                         .requestMatchers(HttpMethod.GET, "/api/v1/monitoring/evidence/signed/**").permitAll()
                         // Public read-only discovery endpoints (non-sensitive fields only)
-                        .requestMatchers(HttpMethod.GET, "/api/v1/sports/**", "/api/v1/districts/**", "/api/v1/venues", "/api/v1/venues/*", "/api/v1/venues/*/availability", "/api/v1/subscriptions/plans", "/api/v1/standings/**", "/api/v1/teams", "/api/v1/teams/*", "/api/v1/players", "/api/v1/players/*", "/api/v1/posts", "/api/v1/posts/*/photo", "/api/v1/posts/gallery/*").permitAll()
+                        .requestMatchers(HttpMethod.GET, "/api/v1/sports/**", "/api/v1/districts/**", "/api/v1/venues", "/api/v1/venues/*", "/api/v1/venues/*/availability", "/api/v1/subscriptions/plans", "/api/v1/standings/**", "/api/v1/teams", "/api/v1/teams/*", "/api/v1/teams/*/photo", "/api/v1/teams/*/cover", "/api/v1/clubs", "/api/v1/clubs/*", "/api/v1/clubs/*/logo", "/api/v1/clubs/*/cover", "/api/v1/players", "/api/v1/players/*", "/api/v1/players/*/photo", "/api/v1/players/*/cover", "/api/v1/posts", "/api/v1/posts/*/photo", "/api/v1/posts/gallery/*", "/api/v1/contracts", "/api/v1/contracts/*").permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/v1/challenges", "/api/v1/challenges/*").permitAll()
                         .requestMatchers("/api/v1/admin/**").hasAnyRole("PLATFORM_ADMIN", "MODERATOR")
                         .requestMatchers("/api/v1/**").authenticated()

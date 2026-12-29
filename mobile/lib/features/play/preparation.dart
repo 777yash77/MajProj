@@ -2,6 +2,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/live.dart';
+import '../../core/motion.dart';
 import '../../core/widgets.dart';
 import '../auth/auth_provider.dart';
 
@@ -21,6 +22,7 @@ class MatchCentre extends ConsumerWidget {
               '/fixtures',
               (f) => Panel([
                     Text(f['status'].toString().replaceAll('_', ' ')),
+                    MatchProgressBar(f['status'].toString()),
                     TitleText("${f['homeTeamName']} vs ${f['awayTeamName']}"),
                     Text("${localTime(f['startAt'])} · ${f['venueName']}"),
                     if (f['homeScore'] >= 0)

@@ -44,13 +44,16 @@ public class TeamService {
     private final PlayGridProperties properties;
     private final Clock clock;
     private final NotificationService notifications;
+    private final com.playgrid.rewards.application.RewardService rewardService;
 
     public TeamService(TeamRepository teamRepo, TeamMembershipRepository memberRepo,
                        TeamInvitationRepository inviteRepo, ClubRepository clubRepo,
                        SportFormatRepository formatRepo, DistrictRepository districtRepo,
                        SubscriptionService subscriptionService, AuthService authService,
-                       AuditService audit, JdbcTemplate jdbc, PlayGridProperties properties, Clock clock, NotificationService notifications) {
+                       AuditService audit, JdbcTemplate jdbc, PlayGridProperties properties, Clock clock,
+                       NotificationService notifications, com.playgrid.rewards.application.RewardService rewardService) {
         this.notifications = notifications;
+        this.rewardService = rewardService;
         this.teamRepo = teamRepo;
         this.memberRepo = memberRepo;
         this.inviteRepo = inviteRepo;
@@ -89,15 +92,26 @@ public class TeamService {
         Team team = new Team(UUID.randomUUID(), HashUtils.shortCode("PG-T"), name.trim(), sportFormatId,
                 districtId, clubId, creatorUserId, bio, properties.ranking().eloSeed(), now);
         team = teamRepo.saveAndFlush(team);
-        memberRepo.saveAndFlush(new TeamMembership(team.getId(), creatorUserId, "CAPTAIN", true, null, creatorUserId, now));
+        memberRepo.saveAndFlush(new TeamMembership(team.getId(), creatorUserId, "ADMIN", true, null, creatorUserId, now));
         if (clubId == null) {
             subscriptionService.assignDefaultTeamPlan(team.getId(), creatorUserId);
         }
         jdbc.update("INSERT IGNORE INTO verified_team_stats (team_id, updated_at) VALUES (?, ?)",
                 team.getId(), java.sql.Timestamp.from(now));
+        // Automatically provision the team's permanent squad group chat.
+        UUID squadChatId = UUID.randomUUID();
+        String chatTitle = (team.getName().length() > 125 ? team.getName().substring(0, 125) : team.getName()) + " Squad Chat";
+        jdbc.update("""
+                INSERT INTO conversations (id, kind, team_a_id, request_status, title, description, wallpaper, created_by_user_id, created_at, updated_at)
+                VALUES (?, 'TEAM_GROUP', ?, 'ACCEPTED', ?, ?, 'TURF_DOODLE', ?, ?, ?)
+                """, squadChatId, team.getId(), chatTitle, "Official squad chat for " + team.getName(),
+                creatorUserId, java.sql.Timestamp.from(now), java.sql.Timestamp.from(now));
+        jdbc.update("INSERT IGNORE INTO conversation_members (conversation_id, user_id, role, joined_at) VALUES (?, ?, 'ADMIN', ?)",
+                squadChatId, creatorUserId, java.sql.Timestamp.from(now));
         authService.grantRoleInternal(creatorUserId, "TEAM_CAPTAIN", creatorUserId);
         audit.record(creatorUserId, "TEAM_CREATED", "TEAM", team.getId(), null, team.getId(),
                 Map.of("name", team.getName(), "clubId", clubId == null ? "" : clubId.toString()));
+        rewardService.tryGrantMilestone(creatorUserId, "FIRST_TEAM", "TEAM:" + team.getId(), "First permanent team membership");
         return team;
     }
 
@@ -170,11 +184,22 @@ public class TeamService {
         }
 
         boolean isPermanent = !"GUEST".equals(inv.getProposedRole());
-        TeamMembership membership = addMemberInternal(team, inv.getUserId(), "CO_CAPTAIN".equals(inv.getProposedRole()) ? "MEMBER" : inv.getProposedRole(), isPermanent, null, actorUserId, now);
+        String assignedRole = List.of("CO_CAPTAIN", "CO_ADMIN", "CAPTAIN", "ADMIN").contains(inv.getProposedRole())
+                ? "MEMBER" : inv.getProposedRole();
+        TeamMembership membership = addMemberInternal(team, inv.getUserId(), assignedRole, isPermanent, null, actorUserId, now);
+        if (isPermanent) {
+            jdbc.update("""
+                    INSERT IGNORE INTO conversation_members (conversation_id, user_id, role, joined_at)
+                    SELECT c.id, ?, 'MEMBER', ? FROM conversations c WHERE c.kind = 'TEAM_GROUP' AND c.team_a_id = ?
+                    """, inv.getUserId(), java.sql.Timestamp.from(now), team.getId());
+        }
         inv.respond("ACCEPTED", actorUserId, now);
         inviteRepo.save(inv);
         audit.record(actorUserId, "TEAM_INVITATION_ACCEPTED", "TEAM", team.getId(), null, team.getId(),
                 Map.of("userId", inv.getUserId().toString(), "role", inv.getProposedRole(), "permanent", isPermanent));
+        if (isPermanent) {
+            rewardService.tryGrantMilestone(inv.getUserId(), "FIRST_TEAM", "TEAM:" + team.getId(), "First permanent team membership");
+        }
         return membership;
     }
 
@@ -217,19 +242,32 @@ public class TeamService {
         }
         TeamMembership m = memberRepo.findByTeamIdAndUserIdAndStatus(teamId, targetUserId, "ACTIVE")
                 .orElseThrow(() -> ApiException.notFound("MEMBERSHIP_NOT_FOUND", "Active membership not found"));
-        if ("CAPTAIN".equals(m.getRole())) {
-            throw ApiException.conflict("TRANSFER_CAPTAIN_FIRST", "Transfer captaincy before leaving or removing the captain");
+        if ("ADMIN".equals(m.getRole())) {
+            throw ApiException.conflict("TRANSFER_ADMIN_FIRST", "Transfer team admin ownership before leaving or removing the admin");
         }
-        if (!isSelf && "CO_CAPTAIN".equals(m.getRole())) requireCaptain(team, actorUserId);
+        if (!isSelf && ("CO_ADMIN".equals(m.getRole()) || "CAPTAIN".equals(m.getRole()))) requireCaptain(team, actorUserId);
+        // Only roll back pre-match readiness when a required (non-substitute) active starter leaves/is removed.
         jdbc.update("""
                 UPDATE fixtures f JOIN fixture_lineups l ON l.fixture_id=f.id SET f.status='OPPONENT_CONFIRMED',
                     l.participation='UNAVAILABLE'
-                WHERE l.user_id=? AND l.team_id=? AND f.status IN ('OPPONENT_CONFIRMED','LINEUPS_CONFIRMED','AWAITING_CHECK_IN','READY_TO_START')
+                WHERE l.user_id=? AND l.team_id=? AND l.substitute=FALSE AND l.participation<>'UNAVAILABLE'
+                  AND f.status IN ('OPPONENT_CONFIRMED','LINEUPS_CONFIRMED','AWAITING_CHECK_IN','READY_TO_START')
+                """, targetUserId,teamId);
+        // Mark substitute unavailable without resetting a READY_TO_START fixture.
+        jdbc.update("""
+                UPDATE fixture_lineups l JOIN fixtures f ON f.id=l.fixture_id SET l.participation='UNAVAILABLE'
+                WHERE l.user_id=? AND l.team_id=? AND l.substitute=TRUE
+                  AND f.status IN ('OPPONENT_CONFIRMED','LINEUPS_CONFIRMED','AWAITING_CHECK_IN','READY_TO_START')
                 """, targetUserId,teamId);
         jdbc.update("""
                 DELETE a FROM fixture_attendance a JOIN fixtures f ON f.id=a.fixture_id
-                WHERE a.user_id=? AND a.team_id=? AND f.status='OPPONENT_CONFIRMED'
+                WHERE a.user_id=? AND a.team_id=? AND f.status IN ('OPPONENT_CONFIRMED','LINEUPS_CONFIRMED','AWAITING_CHECK_IN','READY_TO_START')
                 """,targetUserId,teamId);
+        // Cleanly remove from squad chat membership as well (in addition to current_chat_access view).
+        jdbc.update("""
+                DELETE cm FROM conversation_members cm JOIN conversations c ON c.id=cm.conversation_id
+                WHERE c.kind='TEAM_GROUP' AND c.team_a_id=? AND cm.user_id=?
+                """, teamId, targetUserId);
         m.leave(isSelf ? "LEFT" : "REMOVED", clock.instant());
         memberRepo.save(m);
         audit.record(actorUserId, isSelf ? "TEAM_MEMBER_LEFT" : "TEAM_MEMBER_REMOVED", "TEAM", teamId, null, teamId,
@@ -250,43 +288,73 @@ public class TeamService {
             throw ApiException.badRequest("GUEST_CANNOT_CAPTAIN", "Guest players cannot become team captain");
         }
         Instant now = clock.instant();
-        // Immediately revoke former captain authority
+        // Immediately revoke former primary admin authority
         memberRepo.findByTeamIdAndUserIdAndStatus(teamId, team.getCaptainUserId(), "ACTIVE")
                 .ifPresent(old -> {
                     old.setRole("MEMBER", now);
                     memberRepo.save(old);
                 });
-        targetMembership.setRole("CAPTAIN", now);
+        targetMembership.setRole("ADMIN", now);
         memberRepo.save(targetMembership);
         UUID oldCaptainId = team.getCaptainUserId();
         team.setCaptain(newCaptainUserId, now);
         teamRepo.save(team);
+        jdbc.update("""
+                UPDATE conversation_members cm JOIN conversations c ON c.id = cm.conversation_id
+                SET cm.role = IF(cm.user_id = ?, 'ADMIN', 'MEMBER')
+                WHERE c.kind = 'TEAM_GROUP' AND c.team_a_id = ? AND cm.user_id IN (?, ?)
+                """, newCaptainUserId, teamId, newCaptainUserId, oldCaptainId);
         authService.grantRoleInternal(newCaptainUserId, "TEAM_CAPTAIN", actorUserId);
-        audit.record(actorUserId, "TEAM_CAPTAIN_TRANSFERRED", "TEAM", teamId, null, teamId,
-                Map.of("fromCaptain", oldCaptainId.toString(), "toCaptain", newCaptainUserId.toString()));
+        audit.record(actorUserId, "TEAM_ADMIN_TRANSFERRED", "TEAM", teamId, null, teamId,
+                Map.of("fromAdmin", oldCaptainId.toString(), "toAdmin", newCaptainUserId.toString()));
         return team;
     }
 
     @Transactional
     public TeamMembership setCoCaptain(UUID actorUserId, UUID teamId, UUID memberUserId, boolean promote) {
+        return setTeamRole(actorUserId, teamId, memberUserId, promote ? "CO_ADMIN" : "MEMBER");
+    }
+
+    @Transactional
+    public TeamMembership setTeamRole(UUID actorUserId, UUID teamId, UUID memberUserId, String requestedRole) {
         Team team = teamRepo.findByIdForUpdate(teamId).orElseThrow(() -> ApiException.notFound("TEAM_NOT_FOUND","Team not found"));
         requireCaptain(team, actorUserId);
+        String targetRole = requestedRole == null ? "" : requestedRole.trim().toUpperCase();
+        if ("CO_CAPTAIN".equals(targetRole)) targetRole = "CO_ADMIN";
+        if (!List.of("CO_ADMIN", "CAPTAIN", "MEMBER").contains(targetRole)) {
+            throw ApiException.badRequest("INVALID_ROLE", "Role must be CO_ADMIN, CAPTAIN, or MEMBER");
+        }
         TeamMembership m = memberRepo.findByTeamIdAndUserIdAndStatus(teamId, memberUserId, "ACTIVE")
                 .orElseThrow(() -> ApiException.notFound("MEMBERSHIP_NOT_FOUND", "Active member not found"));
         if (!m.isPermanent()) {
-            throw ApiException.badRequest("GUEST_NOT_ELIGIBLE", "Guests cannot be promoted to co-captain");
+            throw ApiException.badRequest("GUEST_NOT_ELIGIBLE", "Guests cannot hold team leadership roles");
         }
-        if ("CAPTAIN".equals(m.getRole())) {
-            throw ApiException.badRequest("IS_CAPTAIN", "Cannot change captain role with co-captain action");
+        if ("ADMIN".equals(m.getRole())) {
+            throw ApiException.badRequest("IS_ADMIN", "Transfer admin ownership to change the primary team admin");
         }
-        if (promote && !"CO_CAPTAIN".equals(m.getRole())) {
-            var occupied = jdbc.queryForList("SELECT admin_slot FROM team_memberships WHERE team_id=? AND admin_slot IS NOT NULL FOR UPDATE", Integer.class, teamId);
-            if (occupied.size() >= 2) throw ApiException.conflict("ADMIN_LIMIT", "A team can have three administrators including its captain.");
-            m.appoint(occupied.contains(2) ? 3 : 2, clock.instant());
-        } else if (!promote) {
-            m.setRole("MEMBER", clock.instant());
+        Instant now = clock.instant();
+        if ("CO_ADMIN".equals(targetRole) && !"CO_ADMIN".equals(m.getRole())) {
+            var occupied = jdbc.queryForList(
+                    "SELECT admin_slot FROM team_memberships WHERE team_id=? AND admin_slot IS NOT NULL FOR UPDATE",
+                    Integer.class, teamId);
+            if (occupied.size() >= 2) {
+                throw ApiException.conflict("CO_ADMIN_LIMIT", "A team can have at most 2 co-admins alongside the team admin.");
+            }
+            m.appointCoAdmin(occupied.contains(2) ? 3 : 2, now);
+            audit.record(actorUserId, "CO_ADMIN_APPOINTED", "TEAM", teamId, Map.of("user", memberUserId));
+        } else if ("CAPTAIN".equals(targetRole) && !"CAPTAIN".equals(m.getRole())) {
+            var occupied = jdbc.queryForList(
+                    "SELECT captain_slot FROM team_memberships WHERE team_id=? AND captain_slot IS NOT NULL FOR UPDATE",
+                    Integer.class, teamId);
+            if (occupied.size() >= 2) {
+                throw ApiException.conflict("CAPTAIN_LIMIT", "A team can have at most 2 captains.");
+            }
+            m.appointCaptain(occupied.contains(1) ? 2 : 1, now);
+            audit.record(actorUserId, "CAPTAIN_APPOINTED", "TEAM", teamId, Map.of("user", memberUserId));
+        } else if ("MEMBER".equals(targetRole)) {
+            m.setRole("MEMBER", now);
+            audit.record(actorUserId, "TEAM_ROLE_REMOVED", "TEAM", teamId, Map.of("user", memberUserId));
         }
-        audit.record(actorUserId, promote ? "ADMIN_APPOINTED" : "ADMIN_REMOVED", "TEAM", teamId, Map.of("user",memberUserId));
         return memberRepo.save(m);
     }
 
@@ -295,7 +363,7 @@ public class TeamService {
         if (team == null) return false;
         if (team.getCaptainUserId().equals(userId)) return true;
         return memberRepo.findByTeamIdAndUserIdAndStatus(teamId, userId, "ACTIVE")
-                .map(m -> m.isPermanent() && ("CAPTAIN".equals(m.getRole()) || "CO_CAPTAIN".equals(m.getRole())))
+                .map(m -> m.isPermanent() && List.of("ADMIN", "CO_ADMIN", "CAPTAIN").contains(m.getRole()))
                 .orElse(false);
     }
 
@@ -307,13 +375,13 @@ public class TeamService {
 
     public void requireCaptain(Team team, UUID userId) {
         if (!team.getCaptainUserId().equals(userId)) {
-            throw ApiException.forbidden("CAPTAIN_REQUIRED", "Only the current team captain can perform this action");
+            throw ApiException.forbidden("ADMIN_REQUIRED", "Only the team admin can perform this action");
         }
     }
 
     public void requireOfficialRepresentative(Team team, UUID userId) {
         if (!isOfficialRepresentative(team.getId(), userId)) {
-            throw ApiException.forbidden("OFFICIAL_REPRESENTATIVE_REQUIRED", "Only the captain or authorised co-captain can perform this action");
+            throw ApiException.forbidden("OFFICIAL_REPRESENTATIVE_REQUIRED", "Only the team admin, a co-admin, or a captain can perform this action");
         }
     }
 
@@ -358,12 +426,12 @@ public class TeamService {
     }
 
     private void lockUser(UUID userId) {
-        // Transaction-scoped InnoDB row lock (replaces PostgreSQL pg_advisory_xact_lock)
+        // Transaction-scoped InnoDB row lock
         jdbc.queryForList("SELECT id FROM users WHERE id = ? FOR UPDATE", UUID.class, userId);
     }
 
     private void lockClub(UUID clubId) {
-        // Transaction-scoped InnoDB row lock (replaces PostgreSQL pg_advisory_xact_lock)
+        // Transaction-scoped InnoDB row lock
         jdbc.queryForList("SELECT id FROM clubs WHERE id = ? FOR UPDATE", UUID.class, clubId);
     }
 
@@ -371,7 +439,7 @@ public class TeamService {
         if (role == null || role.isBlank()) return "MEMBER";
         String r = role.trim().toUpperCase();
         if (!List.of("MEMBER", "GUEST").contains(r)) {
-            throw ApiException.badRequest("INVALID_ROLE", "Proposed role must be MEMBER or GUEST. Captains can appoint active members separately");
+            throw ApiException.badRequest("INVALID_ROLE", "Proposed role must be MEMBER or GUEST. Team admins can assign co-admins or captains separately.");
         }
         return r;
     }

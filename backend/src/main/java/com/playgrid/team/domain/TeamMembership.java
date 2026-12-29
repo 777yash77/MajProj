@@ -13,8 +13,9 @@ public class TeamMembership {
     @Id private UUID id;
     @Column(name = "team_id", nullable = false) private UUID teamId;
     @Column(name = "user_id", nullable = false) private UUID userId;
-    @Column(nullable = false, length = 25) private String role; // CAPTAIN, CO_CAPTAIN, MEMBER, GUEST
+    @Column(nullable = false, length = 25) private String role; // ADMIN, CO_ADMIN, CAPTAIN, MEMBER, GUEST
     @Column(name = "admin_slot") private Integer adminSlot;
+    @Column(name = "captain_slot") private Integer captainSlot;
     @Column(name = "is_permanent", nullable = false) private boolean permanent;
     @Column(name = "position_label", length = 50) private String positionLabel;
     @Column(nullable = false, length = 20) private String status; // ACTIVE, LEFT, REMOVED
@@ -49,13 +50,30 @@ public class TeamMembership {
     public Instant getJoinedAt() { return joinedAt; }
     public Instant getLeftAt() { return leftAt; }
 
+    public Integer getAdminSlot() { return adminSlot; }
+    public Integer getCaptainSlot() { return captainSlot; }
+
+    public void appointCoAdmin(int slot, Instant now) {
+        this.adminSlot = slot;
+        this.captainSlot = null;
+        this.role = "CO_ADMIN";
+        this.updatedAt = now;
+    }
+
+    public void appointCaptain(int slot, Instant now) {
+        this.adminSlot = null;
+        this.captainSlot = slot;
+        this.role = "CAPTAIN";
+        this.updatedAt = now;
+    }
+
     public void appoint(int slot, Instant now) {
-        adminSlot = slot;
-        setRole("CO_CAPTAIN", now);
+        appointCoAdmin(slot, now);
     }
 
     public void setRole(String role, Instant now) {
-        if (!"CO_CAPTAIN".equals(role)) adminSlot = null;
+        if (!"CO_ADMIN".equals(role)) adminSlot = null;
+        if (!"CAPTAIN".equals(role)) captainSlot = null;
         this.role = role;
         this.updatedAt = now;
     }
@@ -63,6 +81,7 @@ public class TeamMembership {
     public void leave(String newStatus, Instant now) {
         this.status = newStatus;
         adminSlot = null;
+        captainSlot = null;
         this.leftAt = now;
         this.updatedAt = now;
     }

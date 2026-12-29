@@ -148,7 +148,9 @@ function Search() {
         groupSize: number;
       }[]
     >(user ? "/play-now/requests/mine" : null);
-  const [who, mode] = useState("Solo"),
+  const [who, mode] = useState<"FREE_AGENT" | "GROUP" | "TEAM">("FREE_AGENT"),
+    [intent, setIntent] = useState("FRIENDLY"),
+    [sideSize, setSideSize] = useState(5),
     [step, setStep] = useState(1),
     [result, setResult] = useState<RequestResult>(),
     [rivals, setRivals] = useState<Rival[]>(),
@@ -159,6 +161,9 @@ function Search() {
     formats.data?.find((f) => code && f.code.startsWith(code))?.id ||
     formats.data?.find((f) => f.teamBased && f.pilotOperational)?.id ||
     formats.data?.[0]?.id;
+  const activeFormat = formats.data?.find((f) => f.id === format);
+  const isTeamSport = activeFormat ? activeFormat.teamBased : true;
+  const effectiveSide = isTeamSport ? Math.max(2, Math.min(30, sideSize)) : activeFormat?.teamSize || 1;
   function submit(form: HTMLFormElement, score: boolean) {
     const v = fields(form),
       window = {
@@ -179,22 +184,27 @@ function Search() {
           await send<Rival[]>("/play-now/recommend-opponents", {
             ...window,
             hostTeamId: v.host,
-            playersPerSide: Number(v.sideSize),
+            playersPerSide: effectiveSide,
           }),
         );
         return;
       }
+      const chosenIntent =
+        isTeamSport && who !== "TEAM" && intent === "RANKED"
+          ? "FRIENDLY"
+          : intent;
       const response = await send<RequestResult>("/play-now/requests", {
         ...window,
         sportFormatId: format,
         districtId: v.district,
-        intent: v.intent,
+        intent: chosenIntent,
+        entryMode: who,
         maxPricePerPersonPaise: paise(v.price),
         preferredPosition: v.position,
         goalkeeperOptIn: !!v.keeper,
-        playersPerSide: Number(v.sideSize),
-        groupSize: who === "Group" ? Number(v.count) : 1,
-        teamId: who === "Team" ? v.team : undefined,
+        playersPerSide: effectiveSide,
+        groupSize: who === "GROUP" ? Number(v.count) : 1,
+        teamId: who === "TEAM" ? v.team : undefined,
       });
       setResult(response);
       requests.reload();
@@ -203,11 +213,24 @@ function Search() {
   }
   return (
     <>
-      <Heading title="Play Now" kicker="Matchmaking">
-        <Link href="/challenges" className="btn secondary">
-          Team challenges <Icon name="arrow" />
-        </Link>
+      <Heading title="Play" kicker="Matchmaking & agreements">
+        <div className="row">
+          <Link href="/contracts" className="btn lime">
+            Open Contracts
+          </Link>
+          <Link href="/challenges" className="btn secondary">
+            Challenges <Icon name="arrow" />
+          </Link>
+        </div>
       </Heading>
+      <nav className="row workspaceNav" aria-label="Play workspace">
+        <Link href="/play" aria-current="page">Find a game</Link>
+        <Link href="/contracts">Open Contracts</Link>
+        <Link href="/challenges">Challenges</Link>
+        <Link href="/matches">Matches &amp; Check-In</Link>
+        <Link href="/courts">Court games</Link>
+        <Link href="/bookings">Bookings</Link>
+      </nav>
       <div className="split">
         <div className="flow">
           <form
@@ -242,93 +265,155 @@ function Search() {
                       <select
                         required
                         value={format}
-                        onChange={(e) => select(e.target.value)}
+                        onChange={(e) => {
+                          const nextFmt = list.find((x) => x.id === e.target.value);
+                          select(e.target.value);
+                          if (nextFmt && nextFmt.teamSize) {
+                            setSideSize(Math.max(nextFmt.teamBased ? 2 : 1, nextFmt.teamSize));
+                          }
+                        }}
                       >
-                        {list
-                          .filter((f) => f.teamBased)
-                          .map((f) => (
-                            <option key={f.id} value={f.id}>
-                              {f.name}
-                            </option>
-                          ))}
+                        {list.map((f) => (
+                          <option key={f.id} value={f.id}>
+                            {f.name}
+                            {!f.teamBased ? " (Court · 1v1 / 2v2)" : ""}
+                          </option>
+                        ))}
                       </select>
                     </label>
                   )}
                 </Result>
-                <label>
-                  Players per side
-                  <input
-                    name="sideSize"
-                    type="number"
-                    defaultValue={5}
-                    required
-                    min={2}
-                    max={30}
-                  />
-                </label>
-                <fieldset className="compact">
-                  <legend>Who’s playing?</legend>
-                  <div className="segments">
-                    {["Solo", "Group", "Team"].map((s) => (
-                      <button
-                        key={s}
-                        type="button"
-                        aria-pressed={who === s}
-                        onClick={() => mode(s)}
-                      >
-                        {s}
-                      </button>
-                    ))}
-                  </div>
-                </fieldset>
-                {who === "Group" && (
-                  <label>
-                    Group size including you
-                    <input
-                      type="number"
-                      name="count"
-                      defaultValue={2}
-                      min={2}
-                      required
-                    />
-                    <small>
-                      Each teammate still needs to accept their own proposal.
-                    </small>
-                  </label>
-                )}
-                {who === "Team" && user && (
-                  <label>
-                    Team
-                    <select required name="team">
-                      <option value="">Choose a team</option>
-                      <Options
-                        items={mine.data?.filter(
-                          (t) => t.sportFormatId === format,
-                        )}
-                      />
-                    </select>
-                    <Link className="inline" href="/teams">
-                      Manage teams
+                {!isTeamSport ? (
+                  <div className="formatBanner flow">
+                    <strong>
+                      {activeFormat?.name} — {activeFormat?.teamSize === 1 ? "1v1 Singles" : "2v2 Doubles"}
+                    </strong>
+                    <p>
+                      Racket sports support 1v1 singles and 2v2 doubles court invitations directly.
+                    </p>
+                    <Link href="/courts" className="btn lime">
+                      Open court matchmaking <Icon name="arrow" />
                     </Link>
-                  </label>
-                )}
-                <label>
-                  Style of play
-                  <select name="intent">
-                    <option value="FRIENDLY">Recreational</option>
-                    <option value="RANKED">Competitive</option>
-                    <option value="PRACTICE">Practice</option>
-                  </select>
-                </label>
-                {user ? (
-                  <button className="btn lime" disabled={!format}>
-                    Continue <Icon name="arrow" />
-                  </button>
+                  </div>
                 ) : (
-                  <Link href="/login?next=play" className="btn lime">
-                    Sign in to continue
-                  </Link>
+                  <>
+                    <div className="two">
+                      <label>
+                        Players per side
+                        <input
+                          name="sideSize"
+                          type="number"
+                          value={effectiveSide}
+                          onChange={(e) => setSideSize(Number(e.target.value) || 2)}
+                          required
+                          min={2}
+                          max={30}
+                        />
+                      </label>
+                      <div className="inset compact">
+                        <small>Match format</small>
+                        <strong>
+                          {effectiveSide}v{effectiveSide} · {effectiveSide * 2} players
+                        </strong>
+                      </div>
+                    </div>
+                    <fieldset className="compact">
+                      <legend>How are you joining?</legend>
+                      <div className="segments">
+                        {(
+                          [
+                            ["FREE_AGENT", "Join alone"],
+                            ["GROUP", "Bring a group"],
+                            ["TEAM", "Full team"],
+                          ] as const
+                        ).map(([val, text]) => (
+                          <button
+                            key={val}
+                            type="button"
+                            aria-pressed={who === val}
+                            onClick={() => {
+                              mode(val);
+                              if (val !== "TEAM" && intent === "RANKED") {
+                                setIntent("FRIENDLY");
+                              }
+                            }}
+                          >
+                            {text}
+                          </button>
+                        ))}
+                      </div>
+                    </fieldset>
+                    {who === "FREE_AGENT" && (
+                      <div className="formatBanner">
+                        <strong>Free-agent pickup — not a 1v1 match.</strong>{" "}
+                        {activeFormat?.name || "This team sport"} is always played with full sides (
+                        {effectiveSide}v{effectiveSide}). You’ll be matched with other players and
+                        groups to fill a squad.
+                      </div>
+                    )}
+                    {who === "GROUP" && (
+                      <label>
+                        Group size including you (2 to {effectiveSide})
+                        <input
+                          type="number"
+                          name="count"
+                          defaultValue={Math.min(2, effectiveSide)}
+                          min={2}
+                          max={effectiveSide}
+                          required
+                        />
+                        <small>
+                          Each teammate still accepts their own proposal before the game locks.
+                        </small>
+                      </label>
+                    )}
+                    {who === "TEAM" && user && (
+                      <label>
+                        Your team
+                        <select required name="team">
+                          <option value="">Choose a team</option>
+                          <Options
+                            items={mine.data?.filter(
+                              (t) => t.sportFormatId === format,
+                            )}
+                          />
+                        </select>
+                        <Link className="inline" href="/teams">
+                          Manage teams
+                        </Link>
+                      </label>
+                    )}
+                    <label>
+                      Style of play
+                      <select
+                        name="intent"
+                        value={intent}
+                        onChange={(e) => setIntent(e.target.value)}
+                      >
+                        <option value="FRIENDLY">Recreational (Friendly)</option>
+                        <option value="RANKED" disabled={who !== "TEAM"}>
+                          Competitive (Ranked · Full team only)
+                        </option>
+                        <option value="PRACTICE">Practice</option>
+                      </select>
+                      {who !== "TEAM" && (
+                        <small>
+                          Switch to “Full team” to request ranked district matches.
+                        </small>
+                      )}
+                    </label>
+                  </>
                 )}
+                {isTeamSport &&
+                  (user ? (
+                    <button className="btn lime" disabled={!format}>
+                      Continue <Icon name="arrow" />
+                    </button>
+                  ) : (
+                    <Link href="/login?next=play" className="btn lime">
+                      Sign in to continue
+                    </Link>
+                  ))}
               </div>
             </div>
             <div hidden={step !== 2}>

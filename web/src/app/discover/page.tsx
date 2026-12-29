@@ -43,11 +43,24 @@ function Search() {
     );
   return (
     <>
-      <Heading title="Find venues" kicker="Distances from central Coimbatore">
-        <Link className="btn secondary" href="/bookings">
-          My bookings
-        </Link>
+      <Heading title="Explore" kicker="Venues, players, teams & clubs">
+        <div className="row">
+          <Link className="btn secondary" href="/bookings">
+            My bookings
+          </Link>
+          <Link className="btn lime" href="/contracts">
+            Open Contracts
+          </Link>
+        </div>
       </Heading>
+      <nav className="row workspaceNav" aria-label="Explore workspace">
+        <Link href="/discover" aria-current="page">Venues</Link>
+        <Link href="/find">Players &amp; Teams</Link>
+        <Link href="/teams">Teams</Link>
+        <Link href="/clubs">Clubs</Link>
+        <Link href="/challenges">Challenges</Link>
+        <Link href="/standings">Rankings</Link>
+      </nav>
       <div className="card two">
         <label>
           Venue or neighbourhood

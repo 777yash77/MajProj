@@ -92,12 +92,13 @@ public class DemoDataSeeder implements ApplicationRunner {
     @Override
     @Transactional
     public void run(ApplicationArguments args) {
-        if (districtRepo.count() > 0) {
-            return; // Idempotent: skip if already seeded
+        if (userRepo.count() > 0) {
+            return; // Idempotent: skip if demo users already seeded
         }
         Instant now = clock.instant();
-        seedCatalog(now);
-        if (userRepo.count() > 0) return;
+        if (districtRepo.count() == 0) {
+            seedCatalog(now);
+        }
 
         District cbe = districtRepo.findByCode("COIMBATORE").orElseThrow();
         District pol = districtRepo.findByCode("POLLACHI").orElseThrow();
@@ -224,11 +225,19 @@ public class DemoDataSeeder implements ApplicationRunner {
 
     private Team mkTeam(String pid, String name, UUID formatId, UUID districtId, UUID clubId, UUID captainId, int elo, String bio, Instant now) {
         Team t = teamRepo.saveAndFlush(new Team(UUID.randomUUID(), pid, name, formatId, districtId, clubId, captainId, bio, elo, now));
-        memberRepo.saveAndFlush(new TeamMembership(t.getId(), captainId, "CAPTAIN", true, null, captainId, now));
+        memberRepo.saveAndFlush(new TeamMembership(t.getId(), captainId, "ADMIN", true, null, captainId, now));
         if (clubId == null) {
             subService.assignDefaultTeamPlan(t.getId(), captainId);
         }
         jdbc.update("INSERT IGNORE INTO verified_team_stats (team_id, updated_at) VALUES (?, ?)", t.getId(), java.sql.Timestamp.from(now));
+        UUID squadChatId = UUID.randomUUID();
+        jdbc.update("""
+                INSERT INTO conversations (id, kind, team_a_id, request_status, title, description, wallpaper, created_by_user_id, created_at, updated_at)
+                VALUES (?, 'TEAM_GROUP', ?, 'ACCEPTED', ?, ?, 'TURF_DOODLE', ?, ?, ?)
+                """, squadChatId, t.getId(), t.getName() + " Squad Chat", "Official squad chat for " + t.getName(),
+                captainId, java.sql.Timestamp.from(now), java.sql.Timestamp.from(now));
+        jdbc.update("INSERT IGNORE INTO conversation_members (conversation_id, user_id, role, joined_at) VALUES (?, ?, 'ADMIN', ?)",
+                squadChatId, captainId, java.sql.Timestamp.from(now));
         return t;
     }
 }

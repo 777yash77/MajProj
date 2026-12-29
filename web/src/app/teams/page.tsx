@@ -1,10 +1,11 @@
 "use client";
-import { Gallery } from "@/components/SportPhoto";
+import { Gallery, preparePhoto } from "@/components/SportPhoto";
 import { Applications } from "@/components/Applications";
-import { Suspense, useState } from "react";
+import { Suspense, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { useAuth } from "@/lib/auth";
+import { apiFetch } from "@/lib/api";
 import {
   Named,
   Page,
@@ -21,11 +22,13 @@ import {
   Crest,
   Feedback,
   Heading,
+  Icon,
   Options,
   Result,
   Status,
   Tier,
 } from "@/components/ui";
+
 type Club = Named & {
   ownerUserId: string;
   teamIds: string[];
@@ -42,6 +45,7 @@ type Plan = Named & {
 type Member = {
   userId: string;
   displayName: string;
+  avatarUrl?: string;
   role: string;
   permanent: boolean;
 };
@@ -52,6 +56,15 @@ type Detail = {
   rosterCapacity: number;
   rosterUsed: number;
 };
+
+const ROLE_LABEL: Record<string, string> = {
+  ADMIN: "Admin",
+  CO_ADMIN: "Co-admin",
+  CAPTAIN: "Captain",
+  MEMBER: "Member",
+  GUEST: "Guest",
+};
+
 export default function Teams() {
   return (
     <Suspense>
@@ -59,21 +72,21 @@ export default function Teams() {
     </Suspense>
   );
 }
+
 function Directory() {
-  const params = useSearchParams(),
-    { user } = useAuth(),
-    id = params.get("id"),
-    [page, next] = useState(0);
-  const teams = useData<Page<Team>>("/teams?page=" + page),
-    mine = useData<Team[]>(user ? "/teams/mine" : null),
-    clubs = useData<Club[]>(user ? "/clubs" : null),
-    plans = useData<Plan[]>("/subscriptions/plans"),
-    formats =
-      useData<(Named & { code: string; teamBased: boolean })[]>(
-        "/sports/formats",
-      ),
-    districts = useData<Named[]>("/districts"),
-    a = useAction();
+  const params = useSearchParams();
+  const { user } = useAuth();
+  const id = params.get("id");
+  const [page, next] = useState(0);
+  const teams = useData<Page<Team>>("/teams?page=" + page);
+  const mine = useData<Team[]>(user ? "/teams/mine" : null);
+  const clubs = useData<Club[]>(user ? "/clubs" : null);
+  const plans = useData<Plan[]>("/subscriptions/plans");
+  const formats =
+    useData<(Named & { code: string; teamBased: boolean })[]>("/sports/formats");
+  const districts = useData<Named[]>("/districts");
+  const a = useAction();
+
   function create(form: HTMLFormElement, club = false) {
     const data = fields(form);
     a.run(async () => {
@@ -85,18 +98,23 @@ function Directory() {
       mine.reload();
       clubs.reload();
       form.reset();
-      return t.name + " created.";
+      return club
+        ? t.name + " created."
+        : t.name + " created with an automatic squad group chat.";
     });
   }
+
   return (
     <>
       <Heading title="Teams & clubs" kicker="Local directory">
-        <Link href="/find" className="btn secondary">
-          Find teams
-        </Link>
-        <Link href="/challenges" className="btn">
-          Challenges
-        </Link>
+        <div className="row">
+          <Link href="/find" className="btn secondary">
+            Find teams
+          </Link>
+          <Link href="/challenges" className="btn">
+            Challenges
+          </Link>
+        </div>
       </Heading>
       {id && <Profile key={id} id={id} plans={plans.data || []} />}
       <div className="split">
@@ -113,6 +131,7 @@ function Directory() {
                         className="btn secondary"
                         href={"/teams?id=" + t.id}
                       >
+                        <Crest name={t.name} src={t.logoUrl} size={24} />
                         {t.name}
                       </Link>
                     ))}
@@ -132,10 +151,13 @@ function Directory() {
                       href={"/teams?id=" + t.id}
                     >
                       <div className="row">
-                        <Crest name={t.name} />
-                        <h3>{t.name}</h3>
+                        <Crest name={t.name} src={t.logoUrl} />
+                        <div>
+                          <h3>{t.name}</h3>
+                          {t.tagline && <small>{t.tagline}</small>}
+                        </div>
                       </div>
-                      <p>{t.bio}</p>
+                      <p>{t.bio || "No team bio yet."}</p>
                       <div className="between">
                         <strong>{t.eloRating} Elo</strong>
                         <Status
@@ -255,9 +277,13 @@ function Directory() {
                           />
                         </select>
                       </label>
+                      <small>
+                        You become the team <strong>Admin</strong> (able to appoint up to 2 Co-admins
+                        and 2 Captains). A squad group chat is created automatically.
+                      </small>
                     </>
                   )}
-                  <button className="btn" disabled={a.busy}>
+                  <button className="btn lime" disabled={a.busy}>
                     Create {club ? "club" : "team"}
                   </button>
                 </form>
@@ -305,252 +331,429 @@ function Directory() {
     </>
   );
 }
+
 function Profile({ id, plans }: { id: string; plans: Plan[] }) {
-  const { user } = useAuth(),
-    sports = useData<(Named & { code: string })[]>("/sports/formats"),
-    info = useData<Detail>("/teams/" + encodeURIComponent(id)),
-    board = useData<Standing[]>("/standings"),
-    rank = board.data?.find((r) => r.teamId === id),
-    badges = useData<
-      { badgeCode: string; reason: string; awardedAt: string }[]
-    >("/standings/teams/" + encodeURIComponent(id) + "/badges"),
-    games = useData<Fixture[]>(user ? "/fixtures" : null),
-    a = useAction();
+  const { user } = useAuth();
+  const sports = useData<(Named & { code: string })[]>("/sports/formats");
+  const info = useData<Detail>("/teams/" + encodeURIComponent(id));
+  const board = useData<Standing[]>("/standings");
+  const rank = board.data?.find((r) => r.teamId === id);
+  const badges = useData<
+    { badgeCode: string; reason: string; awardedAt: string }[]
+  >("/standings/teams/" + encodeURIComponent(id) + "/badges");
+  const games = useData<Fixture[]>(user ? "/fixtures" : null);
+  const a = useAction();
+  const logoInput = useRef<HTMLInputElement>(null);
   const fixtures = games.data?.filter(
     (f) => f.homeTeamId === id || f.awayTeamId === id,
   );
+
   return (
     <Result load={info}>
-      {({ team: t, activeMembers, rosterCapacity, rosterUsed, planCode }) => (
-        <section className="card stack">
-          <header
-            className="teamMast between"
-            style={{
-              backgroundImage:
-                "linear-gradient(90deg,#0b1522 30%,#0b152266),url(/" +
-                (sports.data?.find((s) => s.id === t.sportFormatId)?.code ||
-                  "FOOTBALL") +
-                ".webp)",
-            }}
-          >
-            <div className="row">
-              <Crest name={t.name} />
-              <div>
-                <h2>{t.name}</h2>
-                <small>
-                  {t.publicTeamId} · {t.eloRating} Elo
-                </small>
-              </div>
-            </div>
-            {rank && (
+      {({ team: t, activeMembers, rosterCapacity, rosterUsed, planCode }) => {
+        const isAdmin =
+          user?.userId === t.adminUserId || user?.userId === t.captainUserId;
+        const coAdminCount = activeMembers.filter((m) => m.role === "CO_ADMIN").length;
+        const captainCount = activeMembers.filter((m) => m.role === "CAPTAIN").length;
+
+        return (
+          <section className="card stack">
+            <header
+              className="teamMast between"
+              style={{
+                backgroundImage:
+                  "linear-gradient(90deg,#0b1522 30%,#0b152266),url(/" +
+                  (sports.data?.find((s) => s.id === t.sportFormatId)?.code ||
+                    "FOOTBALL") +
+                  ".webp)",
+              }}
+            >
               <div className="row">
-                #{rank.rank} {rank.provisional ? "provisional" : ""}
-                <Tier tier={rank.tier} />
-              </div>
-            )}
-          </header>
-          <nav className="row workspaceNav" aria-label="Team workspace">
-            <a href="#stats">Statistics</a>
-            <a href="#roster">Roster</a>
-            <Link href="/challenges">Challenges</Link>
-            <Link href="/matches">Matches</Link>
-            <Link href="/messages">Conversations</Link>
-          </nav>
-          <p>{t.bio}</p>
-          <div className="metrics" id="stats">
-            {Object.entries({
-              "Verified games": t.stats.playedGames,
-              Wins: t.stats.wins,
-              Draws: t.stats.draws,
-              Losses: t.stats.losses,
-              "Admin losses": t.stats.adminLosses,
-            }).map(([k, v]) => (
-              <div key={k}>
-                <small>{k}</small>
-                <strong>{v}</strong>
-              </div>
-            ))}
-          </div>
-          <div className="two">
-            <section className="compact" id="roster">
-              <h3>
-                Roster · {rosterUsed}/{rosterCapacity}
-              </h3>
-              {activeMembers.map((m) => (
-                <Link
-                  className="between item"
-                  href={"/profile?id=" + m.userId}
-                  key={m.userId}
-                >
-                  {m.displayName}
-                  <Status value={m.role} />
-                </Link>
-              ))}
-              {user &&
-                t.recruitmentOpen &&
-                !activeMembers.some((m) => m.userId === user.userId) && (
-                  <button
-                    className="btn"
-                    disabled={a.busy}
-                    onClick={() =>
-                      a.run(async () => {
-                        await send("/teams/" + id + "/applications", {});
-                        return "Application sent.";
-                      })
-                    }
-                  >
-                    Apply to join
-                  </button>
-                )}
-              {t.canManage && (
-                <>
-                  <div className="row">
-                    <Link href="/matches" className="inline">
-                      Match centre →
-                    </Link>
-                    <Link href="/messages" className="inline">
-                      Messages →
-                    </Link>
-                  </div>
-                  <Applications id={id} refresh={info.reload} />
-                  {user?.userId === t.captainUserId && (
-                    <details>
-                      <summary>Administrators & captaincy</summary>
-                      <small>
-                        The captain can appoint two more administrators.
-                      </small>
-                      {activeMembers
-                        .filter((m) => m.permanent && m.role !== "CAPTAIN")
-                        .map((m) => (
-                          <div className="between item" key={m.userId}>
-                            <strong>{m.displayName}</strong>
-                            <button
-                              className="btn secondary"
-                              disabled={a.busy}
-                              onClick={() =>
-                                a.run(async () => {
-                                  await send("/teams/" + id + "/co-captain", {
-                                    userId: m.userId,
-                                    promote: m.role !== "CO_CAPTAIN",
-                                  });
-                                  info.reload();
-                                })
-                              }
-                            >
-                              {m.role === "CO_CAPTAIN" ? "Revoke" : "Appoint"}
-                            </button>
-                            <button
-                              className="inline"
-                              onClick={() =>
-                                a.run(async () => {
-                                  if (
-                                    confirm(
-                                      "Transfer captaincy to " +
-                                        m.displayName +
-                                        "?",
-                                    )
-                                  ) {
-                                    await send(
-                                      "/teams/" + id + "/transfer-captain",
-                                      { newCaptainUserId: m.userId },
-                                    );
-                                    info.reload();
-                                  }
-                                })
-                              }
-                            >
-                              Transfer captaincy
-                            </button>
-                          </div>
-                        ))}
-                    </details>
+                <Crest name={t.name} src={t.logoUrl} size={68} />
+                <div>
+                  <h2>{t.name}</h2>
+                  {t.tagline && (
+                    <p style={{ color: "#e5edf5", fontWeight: 700 }}>{t.tagline}</p>
                   )}
-                  <button
-                    className="btn secondary"
-                    disabled={a.busy}
-                    onClick={() =>
-                      a.run(async () => {
-                        await send(
-                          "/teams/" + id,
-                          { recruitmentOpen: !t.recruitmentOpen },
-                          "PUT",
-                        );
-                        info.reload();
-                      })
-                    }
+                  <small>
+                    {t.publicTeamId} · {t.eloRating} Elo
+                    {t.homeGround ? ` · ${t.homeGround}` : ""}
+                    {t.jerseyColor ? ` · Kit: ${t.jerseyColor}` : ""}
+                  </small>
+                </div>
+              </div>
+              {rank && (
+                <div className="row">
+                  #{rank.rank} {rank.provisional ? "provisional" : ""}
+                  <Tier tier={rank.tier} />
+                </div>
+              )}
+            </header>
+            <nav className="row workspaceNav" aria-label="Team workspace">
+              <a href="#stats">Statistics</a>
+              <a href="#roster">Roster</a>
+              <Link href="/challenges">Challenges</Link>
+              <Link href="/matches">Matches</Link>
+              <Link href="/messages">Squad chat</Link>
+            </nav>
+            <p>{t.bio || "No team bio yet."}</p>
+            <div className="metrics" id="stats">
+              {Object.entries({
+                "Verified games": t.stats.playedGames,
+                Wins: t.stats.wins,
+                Draws: t.stats.draws,
+                Losses: t.stats.losses,
+                "Admin losses": t.stats.adminLosses,
+              }).map(([k, v]) => (
+                <div key={k}>
+                  <small>{k}</small>
+                  <strong>{v}</strong>
+                </div>
+              ))}
+            </div>
+            <div className="two">
+              <section className="compact" id="roster">
+                <h3>
+                  Roster · {rosterUsed}/{rosterCapacity}
+                </h3>
+                {activeMembers.map((m) => (
+                  <Link
+                    className="between item"
+                    href={"/profile?id=" + m.userId}
+                    key={m.userId}
                   >
-                    {t.recruitmentOpen ? "Close" : "Open"} recruitment
-                  </button>
-                  {!t.clubId && user?.userId === t.captainUserId && (
-                    <details>
-                      <summary>{planCode} · Change test plan</summary>
-                      <div className="row">
-                        {plans
-                          .filter((p) => !p.clubPlan)
-                          .map((p) => (
-                            <button
-                              key={p.code}
-                              className="btn"
-                              disabled={a.busy}
-                              onClick={() =>
+                    <span className="row" style={{ gap: 10 }}>
+                      <Crest name={m.displayName} src={m.avatarUrl} size={32} />
+                      <strong>{m.displayName}</strong>
+                    </span>
+                    <span className="rolePill">{ROLE_LABEL[m.role] || m.role}</span>
+                  </Link>
+                ))}
+                {user &&
+                  t.recruitmentOpen &&
+                  !activeMembers.some((m) => m.userId === user.userId) && (
+                    <button
+                      className="btn"
+                      disabled={a.busy}
+                      onClick={() =>
+                        a.run(async () => {
+                          await send("/teams/" + id + "/applications", {});
+                          return "Application sent.";
+                        })
+                      }
+                    >
+                      Apply to join
+                    </button>
+                  )}
+                {t.canManage && (
+                  <>
+                    <div className="row">
+                      <Link href="/matches" className="inline">
+                        Match centre →
+                      </Link>
+                      <Link href="/messages" className="inline">
+                        Team conversations →
+                      </Link>
+                    </div>
+                    <details className="inset">
+                      <summary>Edit team profile &amp; photo</summary>
+                      <div className="flow">
+                        <div className="row">
+                          <Crest name={t.name} src={t.logoUrl} size={56} />
+                          <div className="compact">
+                            <input
+                              ref={logoInput}
+                              id={"team-logo-" + id}
+                              type="file"
+                              accept="image/jpeg,image/png,image/webp"
+                              className="srFile"
+                              onChange={(e) => {
+                                const file = e.target.files?.[0];
+                                if (!file) return;
                                 a.run(async () => {
-                                  await send(
-                                    "/subscriptions/teams/" + id + "/change",
-                                    { planCode: p.code, note: "Test mode" },
-                                  );
+                                  const photo = await preparePhoto(file);
+                                  if (!photo) return;
+                                  await send("/teams/" + id + "/photo", { photo }, "PUT");
+                                  if (logoInput.current) logoInput.current.value = "";
                                   info.reload();
-                                  return "Plan updated without charge.";
-                                })
-                              }
-                            >
-                              {p.name}
-                            </button>
-                          ))}
+                                  return "Team profile picture updated.";
+                                });
+                              }}
+                            />
+                            <div className="row">
+                              <label htmlFor={"team-logo-" + id} className="attachBtn">
+                                <Icon name="image" size={16} /> Upload team photo
+                              </label>
+                              {t.logoUrl && (
+                                <button
+                                  type="button"
+                                  className="inline"
+                                  disabled={a.busy}
+                                  onClick={() =>
+                                    a.run(async () => {
+                                      await apiFetch("/teams/" + id + "/photo", {
+                                        method: "DELETE",
+                                      });
+                                      info.reload();
+                                      return "Team photo removed.";
+                                    })
+                                  }
+                                >
+                                  Remove
+                                </button>
+                              )}
+                            </div>
+                            <small>Editable only by Admin, Co-admins &amp; Captains.</small>
+                          </div>
+                        </div>
+                        <form
+                          className="flow"
+                          onSubmit={(e) => {
+                            e.preventDefault();
+                            const v = fields(e.currentTarget);
+                            a.run(async () => {
+                              await send(
+                                "/teams/" + id,
+                                {
+                                  name: v.name,
+                                  tagline: v.tagline,
+                                  bio: v.bio,
+                                  homeGround: v.homeGround,
+                                  jerseyColor: v.jerseyColor,
+                                },
+                                "PUT",
+                              );
+                              info.reload();
+                              return "Team profile updated.";
+                            });
+                          }}
+                        >
+                          <label>
+                            Team name
+                            <input name="name" required maxLength={140} defaultValue={t.name} />
+                          </label>
+                          <label>
+                            Tagline
+                            <input
+                              name="tagline"
+                              maxLength={140}
+                              defaultValue={t.tagline || ""}
+                              placeholder="e.g. Fast passing, clean play"
+                            />
+                          </label>
+                          <label>
+                            Bio
+                            <textarea
+                              name="bio"
+                              rows={3}
+                              maxLength={1000}
+                              defaultValue={t.bio || ""}
+                              placeholder="Tell players about your squad, schedule and culture."
+                            />
+                          </label>
+                          <div className="two">
+                            <label>
+                              Home ground
+                              <input
+                                name="homeGround"
+                                maxLength={140}
+                                defaultValue={t.homeGround || ""}
+                                placeholder="Kovai Turf Arena"
+                              />
+                            </label>
+                            <label>
+                              Jersey / kit color
+                              <input
+                                name="jerseyColor"
+                                maxLength={40}
+                                defaultValue={t.jerseyColor || ""}
+                                placeholder="Navy & Lime"
+                              />
+                            </label>
+                          </div>
+                          <button className="btn lime" disabled={a.busy}>
+                            Save team profile
+                          </button>
+                        </form>
                       </div>
                     </details>
-                  )}
-                </>
-              )}
-              <Feedback state={a} />
-            </section>
-            <section className="flow">
-              <h3>Fixtures & form</h3>
-              {fixtures?.length ? (
-                fixtures.slice(0, 6).map((f) => (
-                  <Link href={"/matches?id=" + f.id} key={f.id}>
-                    {f.homeTeamName}{" "}
-                    {f.status === "VERIFIED"
-                      ? f.homeScore + " – " + f.awayScore
-                      : "vs"}{" "}
-                    {f.awayTeamName}
-                    <small>
-                      {formatIst(f.startAt)} · {f.status}
-                    </small>
-                  </Link>
-                ))
-              ) : (
-                <small>
-                  {user ? "No fixtures listed." : "Sign in to see fixtures."}
-                </small>
-              )}
-              <Gallery team={t.id} />
-              <h3>Achievements</h3>
-              <Result load={badges} empty="No badges awarded yet.">
-                {(list) =>
-                  list.map((b) => (
-                    <p key={b.badgeCode + b.awardedAt}>
-                      {b.reason} · {formatIst(b.awardedAt)}
-                    </p>
+                    <Applications id={id} refresh={info.reload} />
+                    {isAdmin && (
+                      <details className="inset">
+                        <summary>Team leadership (Admin only)</summary>
+                        <div className="flow">
+                          <small>
+                            Co-admins: <strong>{coAdminCount}/2</strong> · Captains:{" "}
+                            <strong>{captainCount}/2</strong>. Co-admins and Captains can edit team
+                            profile, squad chat options, lineups, and send official messages.
+                          </small>
+                          {activeMembers
+                            .filter((m) => m.permanent && m.role !== "ADMIN")
+                            .map((m) => (
+                              <div className="between item" key={m.userId}>
+                                <div>
+                                  <strong>{m.displayName}</strong>
+                                  <small>{ROLE_LABEL[m.role] || m.role}</small>
+                                </div>
+                                <div className="row" style={{ gap: 6 }}>
+                                  <button
+                                    type="button"
+                                    className="btn secondary"
+                                    disabled={a.busy}
+                                    onClick={() =>
+                                      a.run(async () => {
+                                        await send("/teams/" + id + "/roles", {
+                                          userId: m.userId,
+                                          role:
+                                            m.role === "CO_ADMIN"
+                                              ? "MEMBER"
+                                              : "CO_ADMIN",
+                                        });
+                                        info.reload();
+                                      })
+                                    }
+                                  >
+                                    {m.role === "CO_ADMIN"
+                                      ? "Remove Co-admin"
+                                      : "Set Co-admin"}
+                                  </button>
+                                  <button
+                                    type="button"
+                                    className="btn secondary"
+                                    disabled={a.busy}
+                                    onClick={() =>
+                                      a.run(async () => {
+                                        await send("/teams/" + id + "/roles", {
+                                          userId: m.userId,
+                                          role:
+                                            m.role === "CAPTAIN"
+                                              ? "MEMBER"
+                                              : "CAPTAIN",
+                                        });
+                                        info.reload();
+                                      })
+                                    }
+                                  >
+                                    {m.role === "CAPTAIN"
+                                      ? "Remove Captain"
+                                      : "Set Captain"}
+                                  </button>
+                                  <button
+                                    type="button"
+                                    className="inline"
+                                    onClick={() =>
+                                      a.run(async () => {
+                                        if (
+                                          confirm(
+                                            "Transfer team Admin role to " +
+                                              m.displayName +
+                                              "?",
+                                          )
+                                        ) {
+                                          await send(
+                                            "/teams/" + id + "/transfer-captain",
+                                            { newCaptainUserId: m.userId },
+                                          );
+                                          info.reload();
+                                        }
+                                      })
+                                    }
+                                  >
+                                    Transfer Admin
+                                  </button>
+                                </div>
+                              </div>
+                            ))}
+                        </div>
+                      </details>
+                    )}
+                    <button
+                      className="btn secondary"
+                      disabled={a.busy}
+                      onClick={() =>
+                        a.run(async () => {
+                          await send(
+                            "/teams/" + id,
+                            { recruitmentOpen: !t.recruitmentOpen },
+                            "PUT",
+                          );
+                          info.reload();
+                        })
+                      }
+                    >
+                      {t.recruitmentOpen ? "Close" : "Open"} recruitment
+                    </button>
+                    {!t.clubId && isAdmin && (
+                      <details>
+                        <summary>{planCode} · Change test plan</summary>
+                        <div className="row">
+                          {plans
+                            .filter((p) => !p.clubPlan)
+                            .map((p) => (
+                              <button
+                                key={p.code}
+                                className="btn"
+                                disabled={a.busy}
+                                onClick={() =>
+                                  a.run(async () => {
+                                    await send(
+                                      "/subscriptions/teams/" + id + "/change",
+                                      { planCode: p.code, note: "Test mode" },
+                                    );
+                                    info.reload();
+                                    return "Plan updated without charge.";
+                                  })
+                                }
+                              >
+                                {p.name}
+                              </button>
+                            ))}
+                        </div>
+                      </details>
+                    )}
+                  </>
+                )}
+                <Feedback state={a} />
+              </section>
+              <section className="flow">
+                <h3>Fixtures &amp; form</h3>
+                {fixtures?.length ? (
+                  fixtures.slice(0, 6).map((f) => (
+                    <Link href={"/matches?id=" + f.id} key={f.id}>
+                      {f.homeTeamName}{" "}
+                      {f.status === "VERIFIED"
+                        ? f.homeScore + " – " + f.awayScore
+                        : "vs"}{" "}
+                      {f.awayTeamName}
+                      <small>
+                        {formatIst(f.startAt)} · {f.status}
+                      </small>
+                    </Link>
                   ))
-                }
-              </Result>
-              <Link className="inline" href="/messages">
-                Team conversations →
-              </Link>
-            </section>
-          </div>
-        </section>
-      )}
+                ) : (
+                  <small>
+                    {user ? "No fixtures listed." : "Sign in to see fixtures."}
+                  </small>
+                )}
+                <Gallery team={t.id} />
+                <h3>Achievements</h3>
+                <Result load={badges} empty="No badges awarded yet.">
+                  {(list) =>
+                    list.map((b) => (
+                      <p key={b.badgeCode + b.awardedAt}>
+                        {b.reason} · {formatIst(b.awardedAt)}
+                      </p>
+                    ))
+                  }
+                </Result>
+                <Link className="inline" href="/messages">
+                  Team conversations →
+                </Link>
+              </section>
+            </div>
+          </section>
+        );
+      }}
     </Result>
   );
 }

@@ -8,8 +8,9 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import '../../main.dart' show themeMode;
 import '../onboarding/setup.dart';
 import '../play/games.dart';
+import '../play/contracts.dart';
 import 'explore.dart';
-import 'community.dart';
+import 'messages.dart';
 import 'nearby.dart';
 import 'club.dart';
 
@@ -28,7 +29,6 @@ class _Shell extends ConsumerState<ShellScreen> {
       return const Scaffold(body: Center(child: CircularProgressIndicator()));
     final owner = u.hasRole('VENUE_OWNER') || u.hasRole('VENUE_STAFF');
     final security = u.canAccessVenueGuard;
-    final captain = u.hasRole('TEAM_CAPTAIN');
     return Scaffold(
         appBar: AppBar(
             title: const Text('PlayGrid',
@@ -37,10 +37,19 @@ class _Shell extends ConsumerState<ShellScreen> {
                     fontStyle: FontStyle.italic,
                     letterSpacing: -1)),
             actions: [
+              if (owner)
+                IconButton(
+                    tooltip: 'Venue operations',
+                    icon: const Icon(Icons.business_outlined),
+                    onPressed: () => Navigator.push(context,
+                        MaterialPageRoute(builder: (_) => const Desk()))),
               IconButton(
-                  tooltip: 'Messages',
-                  icon: const Icon(Icons.chat_bubble_outline),
-                  onPressed: () => context.push('/more/Messages')),
+                  tooltip: 'Contracts',
+                  icon: const Icon(Icons.handshake_outlined),
+                  onPressed: () => Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                          builder: (_) => const ContractsScreen()))),
               IconButton(
                   tooltip: 'Notifications',
                   icon: const Icon(Icons.notifications_outlined),
@@ -65,35 +74,22 @@ class _Shell extends ConsumerState<ShellScreen> {
           0 => const Home(),
           1 => const Venues(),
           2 => const Play(),
-          3 => owner
-              ? const Desk()
-              : captain
-                  ? const Teams()
-                  : const Community(),
+          3 => const Messages(),
           _ => const Profile()
         }),
         bottomNavigationBar: NavigationBar(
             selectedIndex: index,
             onDestinationSelected: (i) => setState(() => index = i),
-            destinations: [
-              const NavigationDestination(
+            destinations: const [
+              NavigationDestination(
                   icon: Icon(Icons.home_outlined), label: 'Home'),
-              const NavigationDestination(
-                  icon: Icon(Icons.stadium_outlined), label: 'Venues'),
-              const NavigationDestination(
+              NavigationDestination(
+                  icon: Icon(Icons.explore_outlined), label: 'Explore'),
+              NavigationDestination(
                   icon: Icon(Icons.bolt), label: 'Play'),
               NavigationDestination(
-                  icon: Icon(owner
-                      ? Icons.business_outlined
-                      : captain
-                          ? Icons.groups_outlined
-                          : Icons.forum_outlined),
-                  label: owner
-                      ? 'Desk'
-                      : captain
-                          ? 'Teams'
-                          : 'Feed'),
-              const NavigationDestination(
+                  icon: Icon(Icons.chat_bubble_outline), label: 'Messages'),
+              NavigationDestination(
                   icon: Icon(Icons.person_outline), label: 'Profile')
             ]));
   }
@@ -171,6 +167,12 @@ class _Home extends ConsumerState<Home> {
                               setState(() => selected = s['code'])))
                       .toList()),
               Wrap(spacing: 10, children: [
+                ActionChip(
+                    label: const Text('Contracts'),
+                    onPressed: () => Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                            builder: (_) => const ContractsScreen()))),
                 for (final s in [
                   'Bookings',
                   'Teams',
@@ -261,6 +263,38 @@ class Profile extends ConsumerWidget {
                     ? 'Stats private'
                     : "Verified appearances · ${p['stats']['appearances']}")
               ])),
+      Remote(
+          '/rewards/me',
+          (r) {
+            final comp = r['completion'] as Map? ?? {};
+            final pct = (comp['percentage'] as num?)?.toInt() ?? 0;
+            final coins = (r['coinBalance'] as num?)?.toInt() ?? 0;
+            final xp = (r['xpTotal'] as num?)?.toInt() ?? 0;
+            final level = (r['level'] as num?)?.toInt() ?? 1;
+            final nextXp = (r['nextLevelXp'] as num?)?.toInt() ?? 100;
+            final progress = nextXp <= 0 ? 1.0 : (xp / nextXp).clamp(0.0, 1.0);
+            return Panel([
+              const TitleText('Rewards & Progress'),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Text('$coins PlayGrid Coins',
+                      style: const TextStyle(fontWeight: FontWeight.w800)),
+                  Text('Level $level · $xp XP'),
+                ],
+              ),
+              const SizedBox(height: 6),
+              LinearProgressIndicator(value: progress),
+              const SizedBox(height: 6),
+              Text('Profile $pct% complete'),
+              if (comp['nextActionMessage'] != null)
+                Text('${comp['nextActionMessage']}',
+                    style: Theme.of(context).textTheme.bodySmall),
+              Text(
+                  'Coins are non-monetary rewards and never affect competitive rankings.',
+                  style: Theme.of(context).textTheme.bodySmall),
+            ]);
+          }),
       Remote(
           '/courts/record',
           (data) => Panel([

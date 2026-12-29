@@ -25,7 +25,7 @@ class _Room extends ConsumerState<ClubRoom> {
                     if (rows(data).isEmpty)
                       const Panel([
                         Text(
-                            'No memberships yet. Search for a team or register as captain.')
+                            'No memberships yet. Search for a team or create one as team Admin.')
                       ]),
                     for (final team in rows(data))
                       Panel([
@@ -35,40 +35,55 @@ class _Room extends ConsumerState<ClubRoom> {
                         Text(
                             "${team['stats']['wins']} wins · ${team['stats']['draws']} draws · ${team['stats']['losses']} losses"),
                         if (team['canManage'] == true) Requests(team['id']),
-                        if (team['captainUserId'] == userId)
+                        if ((team['adminUserId'] ?? team['captainUserId']) == userId)
                           Remote(
                               "/teams/${team['id']}",
                               (t) => ExpansionTile(
-                                      title: const Text('Administrators'),
+                                      title: const Text('Team leadership (Admin)'),
                                       children: [
                                         for (final m in rows(t['activeMembers'])
                                             .where((m) =>
                                                 m['permanent'] == true &&
-                                                m['role'] != 'CAPTAIN'))
+                                                m['role'] != 'ADMIN'))
                                           ListTile(
                                               title: Text(m['displayName']),
                                               subtitle: Text(m['role']),
-                                              trailing: ActionButton(
-                                                  m['role'] == 'CO_CAPTAIN'
-                                                      ? 'Revoke'
-                                                      : 'Appoint', (api) async {
-                                                await api.post(
-                                                    "/teams/${team['id']}/co-captain",
-                                                    body: {
-                                                      'userId': m['userId'],
-                                                      'promote': m['role'] !=
-                                                          'CO_CAPTAIN'
-                                                    });
-                                                return 'Role updated.';
-                                              }, refresh: [
-                                                "/teams/${team['id']}"
+                                              trailing: Wrap(spacing: 4, children: [
+                                                ActionButton(
+                                                    m['role'] == 'CO_ADMIN'
+                                                        ? 'Drop Co-admin'
+                                                        : 'Co-admin', (api) async {
+                                                  await api.post(
+                                                      "/teams/${team['id']}/roles",
+                                                      body: {
+                                                        'userId': m['userId'],
+                                                        'role': m['role'] == 'CO_ADMIN'
+                                                            ? 'MEMBER'
+                                                            : 'CO_ADMIN'
+                                                      });
+                                                  return 'Role updated.';
+                                                }, refresh: ["/teams/${team['id']}"]),
+                                                ActionButton(
+                                                    m['role'] == 'CAPTAIN'
+                                                        ? 'Drop Captain'
+                                                        : 'Captain', (api) async {
+                                                  await api.post(
+                                                      "/teams/${team['id']}/roles",
+                                                      body: {
+                                                        'userId': m['userId'],
+                                                        'role': m['role'] == 'CAPTAIN'
+                                                            ? 'MEMBER'
+                                                            : 'CAPTAIN'
+                                                      });
+                                                  return 'Role updated.';
+                                                }, refresh: ["/teams/${team['id']}"])
                                               ]))
                                       ]))
                       ])
                   ])),
           Panel([
             const TitleText('Create a team'),
-            const Text('Register a team you are authorised to captain.'),
+            const Text('Become team Admin (appoint up to 2 Co-admins and 2 Captains). A squad chat is created automatically.'),
             Field('Team name', name, (v) => name = v),
             Remote(
                 '/sports/formats',

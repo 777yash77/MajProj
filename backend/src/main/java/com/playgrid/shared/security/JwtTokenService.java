@@ -24,11 +24,15 @@ public class JwtTokenService {
     private final long accessTtlSeconds;
     private final Clock clock;
 
-    public JwtTokenService(PlayGridProperties properties, Clock clock) {
+    public JwtTokenService(PlayGridProperties properties, Clock clock, org.springframework.core.env.Environment env) {
         this.issuer = properties.jwt().issuer();
         this.accessTtlSeconds = properties.jwt().accessTtlSeconds();
         this.clock = clock;
-        this.key = deriveKey(properties.jwt().secret());
+        String raw = properties.jwt().secret();
+        if (env.matchesProfiles("prod") && (raw == null || raw.isBlank() || raw.contains("DEV_ONLY") || raw.length() < 32)) {
+            throw new IllegalStateException("Production profile requires a strong JWT_SECRET environment variable (>= 32 chars, non-default).");
+        }
+        this.key = deriveKey(raw);
     }
 
     private SecretKey deriveKey(String rawSecret) {

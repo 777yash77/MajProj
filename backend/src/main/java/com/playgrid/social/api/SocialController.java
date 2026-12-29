@@ -36,8 +36,10 @@ public class SocialController {
 
     public SocialController(JdbcTemplate jdbc, TeamService teamService, Clock clock, SportPhotos photos,
             com.playgrid.notification.application.NotificationService inbox,
+            com.playgrid.rewards.application.RewardService rewards,
             @org.springframework.beans.factory.annotation.Value("${playgrid.feed.weights:12,18,8,3,4,6,24,9}") int[] w) {
         this.inbox=inbox;
+        this.rewards=rewards;
         this.ranker=new com.playgrid.social.domain.FeedRanker(w[0],w[1],w[2],w[3],w[4],w[5],w[6],w[7]);
         this.photos = photos;
         this.jdbc = jdbc;
@@ -46,6 +48,7 @@ public class SocialController {
     }
 
     private final com.playgrid.notification.application.NotificationService inbox;
+    private final com.playgrid.rewards.application.RewardService rewards;
     private final com.playgrid.social.domain.FeedRanker ranker;
 
     private static final String VISIBLE = """
@@ -65,8 +68,52 @@ public class SocialController {
         UUID me = CurrentUser.getOptional().map(u -> u.userId()).orElse(null);
         if ("TEAM".equals(mode) && (teamId==null || me==null || !teamService.isPermanentActiveMember(teamId,me)))
             throw ApiException.forbidden("TEAM_FEED_DENIED","Private feed requires current membership.");
-        var args = new java.util.ArrayList<Object>();
-        args.add(me);
+        var innerArgs = new java.util.ArrayList<Object>();
+        innerArgs.add(me);
+        var inner = new StringBuilder("""
+                SELECT p.* FROM posts p
+                CROSS JOIN (SELECT CAST(? AS CHAR(36) CHARACTER SET ascii) COLLATE ascii_bin uid) viewer
+                """);
+        if ("FOLLOWING".equals(mode)) {
+            inner.append("""
+                    JOIN social_follows sf ON sf.user_id=viewer.uid AND sf.target_id=COALESCE(p.team_id,p.club_id,p.author_user_id)
+                      AND sf.kind=CASE WHEN p.team_id IS NOT NULL THEN 'TEAM' WHEN p.club_id IS NOT NULL THEN 'CLUB' ELSE 'PLAYER' END
+                    """);
+        } else if ("SAVED".equals(mode)) {
+            inner.append(" JOIN post_bookmarks mb ON mb.user_id=viewer.uid AND mb.post_id=p.id ");
+        } else if ("STATE".equals(mode) || "DISTRICT".equals(mode)) {
+            inner.append("""
+                    LEFT JOIN player_preferences pp ON pp.user_id=viewer.uid
+                    LEFT JOIN player_profiles pf ON pf.user_id=viewer.uid
+                    LEFT JOIN districts d ON d.id=COALESCE(pp.district_id,pf.district_id)
+                    """);
+        }
+        inner.append(" WHERE 1=1 ").append(VISIBLE);
+        if (postId!=null) { inner.append(" AND p.id=?"); innerArgs.add(postId); mode="LATEST"; }
+        if ("TEAM".equals(mode)) {
+            inner.append(" AND p.audience='TEAM' AND p.team_id=?");
+            innerArgs.add(teamId);
+        } else {
+            inner.append(" AND p.audience IN ('DISTRICT','STATE','NATIONAL')");
+            switch (mode) {
+                case "FOR_YOU", "LATEST", "FOLLOWING", "SAVED" -> { }
+                case "NATIONAL" -> inner.append(" AND p.audience='NATIONAL'");
+                case "STATE" -> inner.append(" AND p.audience='STATE' AND (d.state_code IS NULL OR p.state_code=d.state_code)");
+                case "DISTRICT" -> {
+                    inner.append(" AND p.audience='DISTRICT' AND (p.district_id IS NULL OR p.district_id=COALESCE(?,pp.district_id,pf.district_id,p.district_id))");
+                    innerArgs.add(districtId);
+                }
+                default -> throw ApiException.forbidden("AUDIENCE","Unknown or private feed.");
+            }
+        }
+        if (sport!=null && !sport.isBlank()) { inner.append(" AND p.sport_code=?"); innerArgs.add(sport); }
+        if (!q.isBlank()) { inner.append(" AND p.body LIKE ?"); innerArgs.add("%"+q.trim()+"%"); }
+        if (author!=null) { inner.append(" AND COALESCE(p.team_id,p.club_id,p.author_user_id)=?"); innerArgs.add(author); }
+        if (before!=null) {
+            inner.append(" AND (p.created_at,p.id)<(SELECT created_at,id FROM posts WHERE id=?)");
+            innerArgs.add(before);
+        }
+        // Only enrich the <=20 rows selected for this page instead of joining all posts before LIMIT.
         var query = new StringBuilder("""
                 SELECT p.id,p.author_user_id,COALESCE(t.name,c.name,u.display_name) display_name,p.audience,
                   p.post_type,p.sport_code,p.body,p.created_at,f.description photo_description,
@@ -80,7 +127,9 @@ public class SocialController {
                   p.state_code=d.state_code regional,p.author_user_id=viewer.uid mine,
                   EXISTS(SELECT 1 FROM post_reactions pr JOIN posts earlier ON earlier.id=pr.post_id
                        WHERE pr.user_id=viewer.uid AND earlier.sport_code=p.sport_code AND earlier.deleted_at IS NULL) engaged
-                FROM posts p CROSS JOIN (SELECT CAST(? AS CHAR(36) CHARACTER SET ascii) COLLATE ascii_bin uid) viewer
+                FROM (""").append(inner).append("""
+                 ORDER BY p.created_at DESC,p.id DESC LIMIT 20) p
+                CROSS JOIN (SELECT CAST(? AS CHAR(36) CHARACTER SET ascii) COLLATE ascii_bin uid) viewer
                 JOIN users u ON u.id=p.author_user_id
                 LEFT JOIN teams t ON t.id=p.team_id LEFT JOIN clubs c ON c.id=p.club_id
                 LEFT JOIN player_preferences pp ON pp.user_id=viewer.uid
@@ -90,35 +139,11 @@ public class SocialController {
                 LEFT JOIN social_follows sf ON sf.user_id=viewer.uid AND sf.target_id=COALESCE(p.team_id,p.club_id,p.author_user_id)
                    AND sf.kind=CASE WHEN p.team_id IS NOT NULL THEN 'TEAM' WHEN p.club_id IS NOT NULL THEN 'CLUB' ELSE 'PLAYER' END
                 LEFT JOIN post_bookmarks mb ON mb.user_id=viewer.uid AND mb.post_id=p.id
-                LEFT JOIN public_sport_photos f ON f.post_id=p.id WHERE 1=1
-                """ + VISIBLE);
-        if (postId!=null) { query.append(" AND p.id=?"); args.add(postId); mode="LATEST"; }
-        if ("TEAM".equals(mode)) {
-            query.append(" AND p.audience='TEAM' AND p.team_id=?");
-            args.add(teamId);
-        } else {
-            query.append(" AND p.audience IN ('DISTRICT','STATE','NATIONAL')");
-            switch (mode) {
-                case "FOR_YOU", "LATEST" -> { }
-                case "FOLLOWING" -> query.append(" AND sf.user_id IS NOT NULL");
-                case "SAVED" -> query.append(" AND mb.user_id IS NOT NULL");
-                case "NATIONAL" -> query.append(" AND p.audience='NATIONAL'");
-                case "STATE" -> query.append(" AND p.audience='STATE' AND (d.state_code IS NULL OR p.state_code=d.state_code)");
-                case "DISTRICT" -> {
-                    query.append(" AND p.audience='DISTRICT' AND (p.district_id IS NULL OR p.district_id=COALESCE(?,pp.district_id,pf.district_id,p.district_id))");
-                    args.add(districtId);
-                }
-                default -> throw ApiException.forbidden("AUDIENCE","Unknown or private feed.");
-            }
-        }
-        if (sport!=null && !sport.isBlank()) { query.append(" AND p.sport_code=?"); args.add(sport); }
-        if (!q.isBlank()) { query.append(" AND p.body LIKE ?"); args.add("%"+q.trim()+"%"); }
-        if (author!=null) { query.append(" AND COALESCE(p.team_id,p.club_id,p.author_user_id)=?"); args.add(author); }
-        if (before!=null) {
-            query.append(" AND (p.created_at,p.id)<(SELECT created_at,id FROM posts WHERE id=?)");
-            args.add(before);
-        }
-        var page = jdbc.query(query+" ORDER BY p.created_at DESC,p.id DESC LIMIT 20",this::mapPost,args.toArray());
+                LEFT JOIN public_sport_photos f ON f.post_id=p.id
+                ORDER BY p.created_at DESC,p.id DESC
+                """);
+        innerArgs.add(me);
+        var page = jdbc.query(query.toString(),this::mapPost,innerArgs.toArray());
         if (page.isEmpty()) return page;
         Object cursor = page.get(page.size()-1).get("id");
         for (var p : page) p.put("cursor",cursor);
@@ -181,6 +206,7 @@ public class SocialController {
         if (req.photo() != null) {
             photos.attach(me.userId(), id, req.galleryTeamId(), aud, req.photoDescription(), req.photo());
         }
+        rewards.tryGrantMilestone(me.userId(), "FIRST_POST", "POST:" + id, "First eligible community post");
         return ResponseEntity.status(HttpStatus.CREATED).body(Map.of("id", id, "audience", aud));
     }
 

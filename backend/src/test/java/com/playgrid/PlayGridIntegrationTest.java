@@ -552,10 +552,10 @@ class PlayGridIntegrationTest {
         // 5. Blocked users cannot start PLAYER_DM; guest cannot enter TEAM_GROUP chat
         teamService.addMemberInternal(teamA, guest, "GUEST", false, "GK", capA, now);
         runAs(guest, Set.of("PLAYER"), () -> assertThrows(ApiException.class, () ->
-                messagingController.createConversation(new MessagingController.CreateConvRequest("TEAM_GROUP", teamA.getId(), null, null, null))));
+                messagingController.createConversation(new MessagingController.CreateConvRequest("TEAM_GROUP", teamA.getId(), null, null, null, null, null, null, null))));
         jdbc.update("INSERT INTO user_blocks (blocker_id, blocked_id, reason) VALUES (?, ?, 'test')", capA, capB);
         runAs(capA, Set.of("PLAYER"), () -> assertThrows(ApiException.class, () ->
-                messagingController.createConversation(new MessagingController.CreateConvRequest("PLAYER_DM", null, null, capB, "Hi"))));
+                messagingController.createConversation(new MessagingController.CreateConvRequest("PLAYER_DM", null, null, capB, "Hi", null, null, null, null))));
 
         // 6. Fixtures: QR check-in replay blocked, guest blocked from RANKED check-in, score dispute -> moderator resolve -> Elo +12/-12 -> correction without double-counting player stats!
         UUID rankedFix = UUID.randomUUID();
@@ -604,6 +604,9 @@ class PlayGridIntegrationTest {
     @Autowired private com.playgrid.match.application.PreparationService prep;
     @Autowired private com.playgrid.social.api.SocialController social;
     @Autowired private com.playgrid.notification.application.NotificationService notificationService;
+    @Autowired private com.playgrid.contract.api.ContractController contractApi;
+    @Autowired private com.playgrid.identity.api.PlayerController playerApi;
+    @Autowired private com.playgrid.club.api.ClubAndSubscriptionController clubApi;
 
     @Test
     void cricketPreparationOfficialChatAndFeed() {
@@ -623,22 +626,54 @@ class PlayGridIntegrationTest {
         teamService.setCoCaptain(a,h,players.get(1),true);
         teamService.setCoCaptain(a,h,players.get(2),true);
         assertThrows(ApiException.class,()->teamService.setCoCaptain(a,h,players.get(3),true));
+        // Team admin can ALSO appoint up to 2 captains (separate from 2 co-admins)
+        teamService.setTeamRole(a,h,players.get(3),"CAPTAIN");
+        teamService.setTeamRole(a,h,players.get(4),"CAPTAIN");
+        assertThrows(ApiException.class,()->teamService.setTeamRole(a,h,players.get(5),"CAPTAIN"));
+        // Regular member cannot edit team profile; captain & co-admin can!
+        runAs(players.get(5),Set.of("PLAYER"),()->assertThrows(ApiException.class,
+                ()->teamsApi.update(h,new com.playgrid.team.api.TeamController.UpdateTeamRequest("Hacked",null,null,null,null,null))));
+        runAs(players.get(3),Set.of("PLAYER"),()->
+                assertEquals("Play loud",teamsApi.update(h,new com.playgrid.team.api.TeamController.UpdateTeamRequest(null,"Bio","Play loud","Oval Ground","Navy & Lime",null)).tagline()));
+        // Match mode guard: team-sport FREE_AGENT cannot request RANKED; GROUP requires >= 2 players!
+        runAs(a, Set.of("PLAYER"), () -> {
+            assertThrows(ApiException.class, () -> matchmaking.createPlayRequest(new MatchmakingController.PlayRequestInput(
+                    null, null, sport, "RANKED", now.plusSeconds(86400).toString(), now.plusSeconds(90000).toString(),
+                    60, district, null, null, 15.0, 20000L, 1200, null, false, false, 1, 8, "FREE_AGENT")));
+            assertThrows(ApiException.class, () -> matchmaking.createPlayRequest(new MatchmakingController.PlayRequestInput(
+                    null, null, sport, "FRIENDLY", now.plusSeconds(86400).toString(), now.plusSeconds(90000).toString(),
+                    60, district, null, null, 15.0, 20000L, 1200, null, false, false, 1, 8, "GROUP")));
+        });
+        // Auto squad TEAM_GROUP chat exists right after team creation!
+        runAs(a,Set.of("PLAYER"),()->assertTrue(messagingController.myConversations().stream()
+                .anyMatch(c->"TEAM_GROUP".equals(c.get("kind")) && h.toString().equals(c.get("teamId")))));
+        // Custom GROUP chat creation + wallpaper settings work cleanly!
+        UUID[] customGroup = new UUID[1];
+        runAs(a,Set.of("PLAYER"),()->{
+            var created = messagingController.createConversation(new MessagingController.CreateConvRequest(
+                    "GROUP",null,null,null,"Weekend Five","Morning turf squad","NIGHT_PITCH",java.util.List.of(players.get(1),players.get(3)),null));
+            customGroup[0] = (UUID) created.getBody().get("id");
+            var details = messagingController.updateSettings(customGroup[0],
+                    new MessagingController.ChatSettingsRequest("Weekend Crew","Updated desc","WARM_SAND",null,false));
+            assertEquals("WARM_SAND", details.get("wallpaper"));
+            assertEquals("Weekend Crew", details.get("title"));
+        });
         UUID[] chat=new UUID[1];
         runAs(a,Set.of("PLAYER"),()->chat[0]=(UUID)messagingController.createConversation(
-                new MessagingController.CreateConvRequest("TEAM_OFFICIAL_DM",h,v,null,null)).getBody().get("id"));
+                new MessagingController.CreateConvRequest("TEAM_OFFICIAL_DM",h,v,null,null,null,null,null,null)).getBody().get("id"));
         for (UUID u:players.subList(0,3)) runAs(u,Set.of("PLAYER"),()->{
             var input=new MessagingController.SendMessageRequest("Game?",h,UUID.randomUUID(),null);
             messagingController.send(chat[0],input);
             messagingController.send(chat[0],input);
         });
-        // Regression: own-team co-captain's official DM messages must NOT count as unread for captain A!
+        // Regression: own-team co-admin's official DM messages must NOT count as unread for team admin A!
         runAs(a,Set.of("PLAYER"),()->{
             var mine = messagingController.myConversations().stream().filter(c -> chat[0].equals(c.get("id"))).findFirst().orElseThrow();
             assertEquals(0, mine.get("unread"));
         });
         runAs(b,Set.of("PLAYER"),()->{
             assertEquals(chat[0],messagingController.createConversation(
-                    new MessagingController.CreateConvRequest("TEAM_OFFICIAL_DM",v,h,null,null)).getBody().get("id"));
+                    new MessagingController.CreateConvRequest("TEAM_OFFICIAL_DM",v,h,null,null,null,null,null,null)).getBody().get("id"));
             var messages=messagingController.messages(chat[0],null);
             assertEquals(3,messages.size());
             assertEquals(home.getPublicTeamId(),messages.get(0).get("publicTeamId"));
@@ -749,5 +784,112 @@ class PlayGridIntegrationTest {
             assertTrue(notificationService.markAllRead(a) >= 0);
             assertTrue(notificationService.inboxForUser(a, true, 50).isEmpty());
         });
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void playGrid3ContractsProfilesClubsAndSports() {
+        UUID district = districtRepo.findAll().get(0).getId();
+        UUID cricketFmt = formatRepo.findByCode("CRICKET_BOX").orElseThrow().getId();
+        UUID footballFmt = formatRepo.findByCode("FOOTBALL_5V5").orElseThrow().getId();
+        assertEquals("Cricket", formatRepo.findByCode("CRICKET_BOX").orElseThrow().getName());
+        assertEquals("Football", formatRepo.findByCode("FOOTBALL_5V5").orElseThrow().getName());
+        assertTrue(formatRepo.findByCode("TABLE_TENNIS_SINGLES").isPresent());
+
+        UUID org = authService.register(UUID.randomUUID() + "@pg3.local", "PlayGrid_21#", "Org Captain", true, district, false, "WEB").principal().userId();
+        UUID opp = authService.register(UUID.randomUUID() + "@pg3.local", "PlayGrid_21#", "Opp Captain", true, district, false, "WEB").principal().userId();
+        UUID outsider = authService.register(UUID.randomUUID() + "@pg3.local", "PlayGrid_21#", "Outsider", true, district, false, "WEB").principal().userId();
+        UUID mod = authService.register(UUID.randomUUID() + "@pg3.local", "PlayGrid_21#", "Mod User", true, district, false, "WEB").principal().userId();
+
+        Team tOrg = teamService.createTeam(org, "Kovai Eleven", cricketFmt, district, null, "");
+        Team tOpp = teamService.createTeam(opp, "Pollachi XI", cricketFmt, district, null, "");
+
+        // 1. Player profile username uniqueness + lookingForTeam discovery filter
+        String uname = "p_" + UUID.randomUUID().toString().replace("-", "").substring(0, 12);
+        runAs(outsider, Set.of("PLAYER"), () -> {
+            playerApi.updateMyProfile(new com.playgrid.identity.api.PlayerController.UpdateProfileRequest(
+                    "Outsider Pro", uname, "Looking for weekend cricket", district, "CRICKET", "Bowler",
+                    "INTERMEDIATE", "Weekends", "Available This Weekend", 7, "Right",
+                    true, true, true, "PUBLIC", null, null, true, true, "RS Puram", null,
+                    null, null, null, null, null, null, null));
+            assertTrue(playerApi.search(district, true, true, true, "CRICKET", null, uname, 0, 10)
+                    .items().stream().anyMatch(p -> outsider.equals(p.userId())));
+        });
+        runAs(opp, Set.of("PLAYER"), () -> assertThrows(ApiException.class, () ->
+                playerApi.updateMyProfile(new com.playgrid.identity.api.PlayerController.UpdateProfileRequest(
+                        null, uname, null, null, null, null, null, null, null, null, null,
+                        null, null, null, null, null, null, null, null, null, null,
+                        null, null, null, null, null, null, null))));
+
+        // 2. Series BOLA guard: outsider cannot see other teams' series
+        runAs(outsider, Set.of("PLAYER"), () -> assertTrue(seriesController.listMine().isEmpty()));
+
+        // 3. Open Contract Marketplace: 5-match Cricket contract lifecycle + version invalidation + independent fixture cancel + no-show dispute
+        UUID[] cid = new UUID[1];
+        UUID[] appId = new UUID[1];
+        UUID[] firstFixId = new UUID[1];
+        runAs(org, Set.of("PLAYER"), () -> {
+            var created = contractApi.create(new com.playgrid.contract.api.ContractController.CreateContractRequest(
+                    cricketFmt, tOrg.getId(), "MULTI_MATCH", "FRIENDLY", "5-Match Cricket Series",
+                    "Evening turf series", 5, 8, 2, 90, "10 overs", "Fair play", "Bring own ball",
+                    district, "Gandhipuram", null, null, "FLEXIBLE", null, null, "Sat 6 PM IST", null,
+                    800000L, "EQUAL", null, null, "Pay venue directly", null, null, null,
+                    true, 2, "Agreed 2-strike rule", "INTERMEDIATE", null, false)).getBody();
+            var contract = (java.util.Map<String, Object>) created.get("contract");
+            cid[0] = (UUID) contract.get("id");
+            assertEquals("OPEN", contract.get("status"));
+            var fixtures = (java.util.List<java.util.Map<String, Object>>) created.get("fixtures");
+            assertEquals(5, fixtures.size());
+            firstFixId[0] = (UUID) fixtures.get(0).get("id");
+        });
+        runAs(opp, Set.of("PLAYER"), () -> {
+            var app = contractApi.apply(cid[0], new com.playgrid.contract.api.ContractController.ApplyContractRequest(
+                    tOpp.getId(), 350000L, "Sunday works better", "Keen to play!")).getBody();
+            appId[0] = (UUID) app.get("applicationId");
+            assertEquals("NEGOTIATING", app.get("status"));
+        });
+        runAs(org, Set.of("PLAYER"), () -> {
+            var sel = contractApi.selectOpponent(cid[0], appId[0]);
+            assertEquals("AWAITING_ACCEPTANCE", ((java.util.Map<String, Object>) sel.get("contract")).get("status"));
+            contractApi.accept(cid[0], new com.playgrid.contract.api.ContractController.AcceptContractRequest(1));
+        });
+        // Material revision v2 invalidates prior organizer acceptance!
+        runAs(opp, Set.of("PLAYER"), () -> {
+            var rev = contractApi.revise(cid[0], new com.playgrid.contract.api.ContractController.ReviseContractRequest(
+                    "Adjusted split to 3.5k", 750000L, "CUSTOM", 400000L, 350000L, 5, 8, "Sun 6 PM IST", "10 overs"));
+            assertFalse((Boolean) rev.get("organizerAccepted"));
+            assertThrows(ApiException.class, () ->
+                    contractApi.accept(cid[0], new com.playgrid.contract.api.ContractController.AcceptContractRequest(1)));
+            contractApi.accept(cid[0], new com.playgrid.contract.api.ContractController.AcceptContractRequest(2));
+        });
+        runAs(org, Set.of("PLAYER"), () -> {
+            var done = contractApi.accept(cid[0], new com.playgrid.contract.api.ContractController.AcceptContractRequest(2));
+            assertEquals("AWAITING_VENUE_CONFIRMATION", ((java.util.Map<String, Object>) done.get("contract")).get("status"));
+            // Cancel fixture #1 independently: contract itself stays open/awaiting venue, NOT cancelled!
+            var afterFx = contractApi.updateFixtureStatus(cid[0], firstFixId[0],
+                    new com.playgrid.contract.api.ContractController.FixtureStatusRequest("CANCELLED", "Rainout"));
+            assertNotEquals("CANCELLED", ((java.util.Map<String, Object>) afterFx.get("contract")).get("status"));
+        });
+
+        // 4. Club distinct member count + announcement authorization isolation
+        UUID[] clubId = new UUID[1];
+        runAs(org, Set.of("PLAYER"), () -> {
+            var club = clubApi.createClub(new com.playgrid.club.api.ClubAndSubscriptionController.CreateClubRequest(
+                    "Kovai Sports Club", district, "Multi-sport club", 10)).getBody();
+            clubId[0] = club.id();
+            Team c1 = teamService.createTeam(org, "Club Cricket", cricketFmt, district, clubId[0], "");
+            Team c2 = teamService.createTeam(org, "Club Football", footballFmt, district, clubId[0], "");
+            assertNotNull(c1);
+            assertNotNull(c2);
+            var details = clubApi.clubDetails(clubId[0]);
+            // Same player org is in BOTH child teams — must count ONCE!
+            assertEquals(1, ((com.playgrid.club.api.ClubAndSubscriptionController.ClubDto) details.get("club")).distinctActivePlayers());
+            assertEquals(201, clubApi.postAnnouncement(clubId[0],
+                    new com.playgrid.club.api.ClubAndSubscriptionController.AnnouncementRequest("Trial Day", "Saturday 7 AM")).getStatusCode().value());
+        });
+        runAs(outsider, Set.of("PLAYER"), () -> assertThrows(ApiException.class, () ->
+                clubApi.postAnnouncement(clubId[0],
+                        new com.playgrid.club.api.ClubAndSubscriptionController.AnnouncementRequest("Spam", "No access"))));
+        assertNotNull(mod);
     }
 }

@@ -2,7 +2,9 @@ package com.playgrid.team.api;
 
 import com.playgrid.shared.security.CurrentUser;
 import com.playgrid.shared.db.SqlUuid;
+import com.playgrid.shared.error.ApiException;
 import com.playgrid.shared.util.PageResponse;
+import com.playgrid.social.application.SportPhotos;
 import com.playgrid.subscription.application.SubscriptionService;
 import com.playgrid.subscription.domain.SubscriptionPlan;
 import com.playgrid.team.application.TeamService;
@@ -41,15 +43,17 @@ public class TeamController {
     private final TeamMembershipRepository memberRepo;
     private final TeamInvitationRepository inviteRepo;
     private final SubscriptionService subService;
+    private final SportPhotos photos;
     private final JdbcTemplate jdbc;
 
     public TeamController(TeamService teamService, TeamRepository teamRepo, TeamMembershipRepository memberRepo,
-                          TeamInvitationRepository inviteRepo, SubscriptionService subService, JdbcTemplate jdbc) {
+                          TeamInvitationRepository inviteRepo, SubscriptionService subService, SportPhotos photos, JdbcTemplate jdbc) {
         this.teamService = teamService;
         this.teamRepo = teamRepo;
         this.memberRepo = memberRepo;
         this.inviteRepo = inviteRepo;
         this.subService = subService;
+        this.photos = photos;
         this.jdbc = jdbc;
     }
 
@@ -75,14 +79,17 @@ public class TeamController {
             SELECT t.*,s.played_games,s.wins,s.draws,s.losses,s.admin_losses,s.win_rate_pct,
               (SELECT COUNT(*) FROM team_memberships tm WHERE tm.team_id=t.id AND tm.status='ACTIVE' AND tm.is_permanent) AS roster_count,
               EXISTS(SELECT 1 FROM team_memberships tm WHERE tm.team_id=t.id AND tm.user_id=? AND tm.status='ACTIVE'
-                     AND tm.is_permanent AND tm.role IN ('CAPTAIN','CO_CAPTAIN')) AS can_manage
+                     AND tm.is_permanent AND tm.role IN ('ADMIN','CO_ADMIN','CAPTAIN')) AS can_manage
             FROM teams t LEFT JOIN verified_team_stats s ON s.team_id=t.id
             """;
 
     private TeamSummaryDto summary(java.sql.ResultSet r,int index) throws java.sql.SQLException {
+        UUID adminId = SqlUuid.get(r,"captain_user_id");
         return new TeamSummaryDto(SqlUuid.get(r,"id"),r.getString("public_team_id"),r.getString("name"),
-            SqlUuid.get(r,"sport_format_id"),SqlUuid.get(r,"district_id"),SqlUuid.get(r,"club_id"),SqlUuid.get(r,"captain_user_id"),
-            r.getString("bio"),r.getBoolean("recruitment_open"),r.getInt("elo_rating"),r.getString("status"),r.getInt("roster_count"),
+            SqlUuid.get(r,"sport_format_id"),SqlUuid.get(r,"district_id"),SqlUuid.get(r,"club_id"),adminId,adminId,
+            r.getString("logo_url"),r.getString("cover_url"),r.getString("bio"),r.getString("tagline"),
+            r.getString("home_ground"),r.getString("jersey_color"),r.getString("visibility"),r.getInt("reliability_score"),
+            r.getBoolean("recruitment_open"),r.getInt("elo_rating"),r.getString("status"),r.getInt("roster_count"),
             new TeamStatsDto(r.getInt("played_games"),r.getInt("wins"),r.getInt("draws"),r.getInt("losses"),
                     r.getInt("admin_losses"),r.getDouble("win_rate_pct")),r.getBoolean("can_manage"));
     }
@@ -98,10 +105,12 @@ public class TeamController {
     public TeamDetailDto get(@PathVariable UUID teamId) {
         Team t = teamService.requireTeam(teamId);
         var members = jdbc.query("""
-                SELECT m.*,u.display_name,u.public_player_id FROM team_memberships m JOIN users u ON u.id=m.user_id
-                WHERE m.team_id=? ORDER BY m.joined_at
+                SELECT m.*,u.display_name,u.public_player_id,pp.avatar_url FROM team_memberships m
+                JOIN users u ON u.id=m.user_id
+                LEFT JOIN player_profiles pp ON pp.user_id=m.user_id
+                WHERE m.team_id=? ORDER BY FIELD(m.role,'ADMIN','CO_ADMIN','CAPTAIN','MEMBER','GUEST'), m.joined_at
                 """, (r,i) -> new MemberDto(SqlUuid.get(r,"id"),SqlUuid.get(r,"user_id"),r.getString("public_player_id"),
-                r.getString("display_name"),r.getString("role"),r.getBoolean("is_permanent"),r.getString("status"),
+                r.getString("display_name"),r.getString("avatar_url"),r.getString("role"),r.getBoolean("is_permanent"),r.getString("status"),
                 r.getTimestamp("joined_at").toInstant().toString()),teamId);
         var active = members.stream().filter(m -> "ACTIVE".equals(m.status())).toList();
         var history = members.stream().filter(m -> !"ACTIVE".equals(m.status())).toList();
@@ -127,8 +136,97 @@ public class TeamController {
         var me = CurrentUser.require();
         Team t = teamService.requireTeam(teamId);
         teamService.requireOfficialRepresentative(t, me.userId());
-        t.updateDetails(req.name(), req.bio(), req.recruitmentOpen(), java.time.Instant.now());
+        if (req.tagline() != null && req.tagline().length() > 140) {
+            throw ApiException.badRequest("TAGLINE_TOO_LONG", "Tagline must be 140 characters or fewer.");
+        }
+        if (req.homeGround() != null && req.homeGround().length() > 140) {
+            throw ApiException.badRequest("HOME_GROUND_TOO_LONG", "Home ground must be 140 characters or fewer.");
+        }
+        if (req.jerseyColor() != null && req.jerseyColor().length() > 40) {
+            throw ApiException.badRequest("JERSEY_COLOR_TOO_LONG", "Jersey color must be 40 characters or fewer.");
+        }
+        var now = java.time.Instant.now();
+        t.updateDetails(req.name(), req.bio(), req.tagline(), req.homeGround(), req.jerseyColor(), req.recruitmentOpen(), now);
         teamRepo.save(t);
+        if (req.name() != null && !req.name().isBlank()) {
+            String chatTitle = (t.getName().length() > 125 ? t.getName().substring(0, 125) : t.getName()) + " Squad Chat";
+            jdbc.update("UPDATE conversations SET title=? WHERE kind='TEAM_GROUP' AND team_a_id=? AND title LIKE '% Squad Chat'",
+                    chatTitle, teamId);
+        }
+        return toSummary(t);
+    }
+
+    @GetMapping(value = "/{teamId}/photo", produces = "image/jpeg")
+    public ResponseEntity<byte[]> getPhoto(@PathVariable UUID teamId) {
+        var rows = jdbc.queryForList("SELECT avatar_jpeg FROM teams WHERE id=? AND avatar_jpeg IS NOT NULL", byte[].class, teamId);
+        if (rows.isEmpty()) throw ApiException.notFound("PHOTO_UNAVAILABLE", "Team photo not set");
+        return ResponseEntity.ok()
+                .cacheControl(org.springframework.http.CacheControl.maxAge(java.time.Duration.ofHours(24)).cachePublic())
+                .body(rows.get(0));
+    }
+
+    @PutMapping("/{teamId}/photo")
+    @Transactional
+    public TeamSummaryDto uploadPhoto(@PathVariable UUID teamId, @Valid @RequestBody PhotoUploadRequest req) {
+        var me = CurrentUser.require();
+        Team t = teamService.requireTeam(teamId);
+        teamService.requireOfficialRepresentative(t, me.userId());
+        byte[] clean = photos.sanitise(req.photo());
+        var now = java.time.Instant.now();
+        String url = "/api/v1/teams/" + teamId + "/photo?v=" + now.toEpochMilli();
+        jdbc.update("UPDATE teams SET avatar_jpeg=?, logo_url=?, updated_at=? WHERE id=?",
+                clean, url, java.sql.Timestamp.from(now), teamId);
+        t.setLogoUrl(url, now);
+        return toSummary(t);
+    }
+
+    @DeleteMapping("/{teamId}/photo")
+    @Transactional
+    public TeamSummaryDto deletePhoto(@PathVariable UUID teamId) {
+        var me = CurrentUser.require();
+        Team t = teamService.requireTeam(teamId);
+        teamService.requireOfficialRepresentative(t, me.userId());
+        var now = java.time.Instant.now();
+        jdbc.update("UPDATE teams SET avatar_jpeg=NULL, logo_url=NULL, updated_at=? WHERE id=?",
+                java.sql.Timestamp.from(now), teamId);
+        t.setLogoUrl(null, now);
+        return toSummary(t);
+    }
+
+    @GetMapping(value = "/{teamId}/cover", produces = "image/jpeg")
+    public ResponseEntity<byte[]> getCover(@PathVariable UUID teamId) {
+        var rows = jdbc.queryForList("SELECT cover_jpeg FROM teams WHERE id=? AND cover_jpeg IS NOT NULL", byte[].class, teamId);
+        if (rows.isEmpty()) throw ApiException.notFound("COVER_UNAVAILABLE", "Team cover not set");
+        return ResponseEntity.ok()
+                .cacheControl(org.springframework.http.CacheControl.maxAge(java.time.Duration.ofHours(24)).cachePublic())
+                .body(rows.get(0));
+    }
+
+    @PutMapping("/{teamId}/cover")
+    @Transactional
+    public TeamSummaryDto uploadCover(@PathVariable UUID teamId, @Valid @RequestBody PhotoUploadRequest req) {
+        var me = CurrentUser.require();
+        Team t = teamService.requireTeam(teamId);
+        teamService.requireOfficialRepresentative(t, me.userId());
+        byte[] clean = photos.sanitise(req.photo());
+        var now = java.time.Instant.now();
+        String url = "/api/v1/teams/" + teamId + "/cover?v=" + now.toEpochMilli();
+        jdbc.update("UPDATE teams SET cover_jpeg=?, cover_url=?, updated_at=? WHERE id=?",
+                clean, url, java.sql.Timestamp.from(now), teamId);
+        t.setCoverUrl(url, now);
+        return toSummary(t);
+    }
+
+    @DeleteMapping("/{teamId}/cover")
+    @Transactional
+    public TeamSummaryDto deleteCover(@PathVariable UUID teamId) {
+        var me = CurrentUser.require();
+        Team t = teamService.requireTeam(teamId);
+        teamService.requireOfficialRepresentative(t, me.userId());
+        var now = java.time.Instant.now();
+        jdbc.update("UPDATE teams SET cover_jpeg=NULL, cover_url=NULL, updated_at=? WHERE id=?",
+                java.sql.Timestamp.from(now), teamId);
+        t.setCoverUrl(null, now);
         return toSummary(t);
     }
 
@@ -187,6 +285,12 @@ public class TeamController {
         return toMemberDto(teamService.setCoCaptain(me.userId(), teamId, req.userId(), req.promote()));
     }
 
+    @PostMapping("/{teamId}/roles")
+    public MemberDto setRole(@PathVariable UUID teamId, @Valid @RequestBody SetRoleRequest req) {
+        var me = CurrentUser.require();
+        return toMemberDto(teamService.setTeamRole(me.userId(), teamId, req.userId(), req.role()));
+    }
+
     private TeamSummaryDto toSummary(Team t) {
         long activeCount = memberRepo.countActivePermanentByTeam(t.getId());
         var statsRows = jdbc.query(
@@ -197,23 +301,28 @@ public class TeamController {
         );
         TeamStatsDto stats = statsRows.isEmpty() ? new TeamStatsDto(0, 0, 0, 0, 0, 0.0) : statsRows.get(0);
         return new TeamSummaryDto(t.getId(), t.getPublicTeamId(), t.getName(), t.getSportFormatId(), t.getDistrictId(),
-                t.getClubId(), t.getCaptainUserId(), t.getBio(), t.isRecruitmentOpen(), t.getEloRating(),
+                t.getClubId(), t.getCaptainUserId(), t.getCaptainUserId(), t.getLogoUrl(), t.getCoverUrl(), t.getBio(),
+                t.getTagline(), t.getHomeGround(), t.getJerseyColor(), t.getVisibility(), t.getReliabilityScore(),
+                t.isRecruitmentOpen(), t.getEloRating(),
                 t.getStatus(), (int) activeCount, stats, CurrentUser.getOptional().map(u -> teamService.isOfficialRepresentative(t.getId(),u.userId())).orElse(false));
     }
 
     private MemberDto toMemberDto(TeamMembership m) {
-        String displayName = jdbc.queryForList("SELECT display_name FROM users WHERE id = ?", String.class, m.getUserId())
-                .stream().findFirst().orElse("Unknown");
-        String publicId = jdbc.queryForList("SELECT public_player_id FROM users WHERE id = ?", String.class, m.getUserId())
-                .stream().findFirst().orElse("");
-        return new MemberDto(m.getId(), m.getUserId(), publicId, displayName, m.getRole(), m.isPermanent(), m.getStatus(), m.getJoinedAt().toString());
+        var rows = jdbc.query("SELECT u.display_name, u.public_player_id, pp.avatar_url FROM users u LEFT JOIN player_profiles pp ON pp.user_id=u.id WHERE u.id = ?",
+                (r, i) -> new String[]{r.getString(1), r.getString(2), r.getString(3)}, m.getUserId());
+        String displayName = rows.isEmpty() ? "Unknown" : rows.get(0)[0];
+        String publicId = rows.isEmpty() ? "" : rows.get(0)[1];
+        String avatarUrl = rows.isEmpty() ? null : rows.get(0)[2];
+        return new MemberDto(m.getId(), m.getUserId(), publicId, displayName, avatarUrl, m.getRole(), m.isPermanent(), m.getStatus(), m.getJoinedAt().toString());
     }
 
     public record TeamStatsDto(int playedGames, int wins, int draws, int losses, int adminLosses, double winRatePct) {}
     public record TeamSummaryDto(UUID id, String publicTeamId, String name, UUID sportFormatId, UUID districtId,
-                                 UUID clubId, UUID captainUserId, String bio, boolean recruitmentOpen, int eloRating,
+                                 UUID clubId, UUID captainUserId, UUID adminUserId, String logoUrl, String coverUrl, String bio,
+                                 String tagline, String homeGround, String jerseyColor, String visibility, int reliabilityScore,
+                                 boolean recruitmentOpen, int eloRating,
                                  String status, int permanentMemberCount, TeamStatsDto stats, boolean canManage) {}
-    public record MemberDto(UUID id, UUID userId, String publicPlayerId, String displayName, String role, boolean permanent, String status, String joinedAt) {}
+    public record MemberDto(UUID id, UUID userId, String publicPlayerId, String displayName, String avatarUrl, String role, boolean permanent, String status, String joinedAt) {}
     public record TeamDetailDto(TeamSummaryDto team, List<MemberDto> activeMembers, List<MemberDto> historicalMembers,
                                 String planCode, int rosterCapacity, int rosterUsed) {}
     public record InvitationDto(UUID id, UUID teamId, UUID userId, String kind, String proposedRole, String message, String status, String expiresAt) {
@@ -223,10 +332,12 @@ public class TeamController {
         }
     }
     public record CreateTeamRequest(@NotBlank String name, @NotNull UUID sportFormatId, @NotNull UUID districtId, UUID clubId, String bio) {}
-    public record UpdateTeamRequest(String name, String bio, Boolean recruitmentOpen) {}
+    public record UpdateTeamRequest(String name, String bio, String tagline, String homeGround, String jerseyColor, Boolean recruitmentOpen) {}
+    public record PhotoUploadRequest(@NotBlank @jakarta.validation.constraints.Size(max = 699052) String photo) {}
     public record InviteRequest(@NotNull UUID userId, String proposedRole, String message) {}
     public record ApplyRequest(String message) {}
     public record RespondRequest(boolean accept) {}
     public record TransferCaptainRequest(@NotNull UUID newCaptainUserId) {}
     public record CoCaptainRequest(@NotNull UUID userId, boolean promote) {}
+    public record SetRoleRequest(@NotNull UUID userId, @NotBlank String role) {}
 }

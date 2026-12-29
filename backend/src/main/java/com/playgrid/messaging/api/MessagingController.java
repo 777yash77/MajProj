@@ -47,12 +47,28 @@ public class MessagingController {
     private final com.playgrid.shared.util.LiveUpdates live;
     private final com.playgrid.social.application.SportPhotos photos;
     private final com.playgrid.notification.application.NotificationService notifications;
+    private static final java.util.Set<String> WALLPAPERS = java.util.Set.of(
+            "DEFAULT", "TURF_DOODLE", "NIGHT_PITCH", "SLATE_GRID", "WARM_SAND", "OCEAN_MIST", "LIME_PULSE", "MINIMAL_DOTS");
+
+    private String validWallpaper(String wp) {
+        if (wp == null || wp.isBlank()) return "TURF_DOODLE";
+        String upper = wp.trim().toUpperCase();
+        if (!WALLPAPERS.contains(upper)) {
+            throw ApiException.badRequest("INVALID_WALLPAPER", "Choose a supported chat wallpaper theme.");
+        }
+        return upper;
+    }
 
     @GetMapping
     public List<Map<String, Object>> myConversations() {
         var user = CurrentUser.require().userId();
         return jdbc.query("""
-                SELECT c.id,c.kind,c.updated_at,c.request_status,a.team_id,t.public_team_id,cm.muted,
+                SELECT c.id,c.kind,c.updated_at,c.request_status,c.description,c.wallpaper,a.team_id,t.public_team_id,cm.muted,
+                   CASE WHEN c.kind='TEAM_OFFICIAL_DM' THEN peer.logo_url
+                     WHEN c.kind='TEAM_GROUP' THEN COALESCE(c.avatar_url, t.logo_url)
+                     WHEN c.kind='PLAYER_DM' THEN (SELECT pp.avatar_url FROM conversation_members x LEFT JOIN player_profiles pp ON pp.user_id=x.user_id
+                       WHERE x.conversation_id=c.id AND x.user_id<>a.user_id LIMIT 1)
+                     ELSE c.avatar_url END AS avatar_url,
                    CASE WHEN c.kind='TEAM_OFFICIAL_DM' THEN CONCAT(peer.name,' · ',peer.public_team_id)
                      WHEN c.kind='PLAYER_DM' THEN (SELECT u.display_name FROM conversation_members x JOIN users u ON u.id=x.user_id
                        WHERE x.conversation_id=c.id AND x.user_id<>a.user_id LIMIT 1)
@@ -60,7 +76,8 @@ public class MessagingController {
                    (SELECT m.body FROM chat_messages m WHERE m.conversation_id=c.id ORDER BY created_at DESC,m.id DESC LIMIT 1) preview,
                    (SELECT COUNT(*) FROM chat_messages m WHERE m.conversation_id=c.id AND m.acting_user_id<>a.user_id
                       AND (c.kind<>'TEAM_OFFICIAL_DM' OR m.representing_team_id IS NULL OR m.representing_team_id<>a.team_id)
-                      AND (cm.last_read_at IS NULL OR m.created_at>cm.last_read_at)) unread
+                      AND (cm.last_read_at IS NULL OR m.created_at>cm.last_read_at)) unread,
+                   (SELECT COUNT(DISTINCT x.user_id) FROM current_chat_access x WHERE x.conversation_id=c.id) member_count
                 FROM current_chat_access a JOIN conversations c ON c.id=a.conversation_id
                 LEFT JOIN conversation_members cm ON cm.conversation_id=c.id AND cm.user_id=a.user_id
                 LEFT JOIN teams t ON t.id=a.team_id
@@ -69,8 +86,12 @@ public class MessagingController {
                 """,(r,i) -> Map.<String,Object>ofEntries(
                     Map.entry("id",SqlUuid.get(r,"id")),Map.entry("kind",r.getString("kind")),
                     Map.entry("title",java.util.Objects.toString(r.getString("title"),"Conversation")),
+                    Map.entry("description",java.util.Objects.toString(r.getString("description"),"")),
+                    Map.entry("wallpaper",java.util.Objects.toString(r.getString("wallpaper"),"TURF_DOODLE")),
+                    Map.entry("avatarUrl",java.util.Objects.toString(r.getString("avatar_url"),"")),
                     Map.entry("requestStatus",r.getString("request_status")),Map.entry("muted",r.getBoolean("muted")),
-                    Map.entry("unread",r.getInt("unread")),Map.entry("preview",java.util.Objects.toString(r.getString("preview"),"")),
+                    Map.entry("unread",r.getInt("unread")),Map.entry("memberCount",r.getInt("member_count")),
+                    Map.entry("preview",java.util.Objects.toString(r.getString("preview"),"")),
                     Map.entry("teamId",java.util.Objects.toString(r.getString("team_id"),"")),
                     Map.entry("publicTeamId",java.util.Objects.toString(r.getString("public_team_id"),"")),
                     Map.entry("updatedAt",r.getTimestamp("updated_at").toInstant())),user);
@@ -80,6 +101,14 @@ public class MessagingController {
     @Transactional
     public Map<String,UUID> venue(@PathVariable UUID booking) {
         UUID user = CurrentUser.require().userId();
+        var existing = jdbc.queryForList("""
+                SELECT c.id FROM conversations c
+                JOIN bookings b ON b.venue_id = c.venue_id AND b.booked_by_user_id = c.created_by_user_id
+                WHERE b.id = ? AND b.booked_by_user_id = ? AND c.kind = 'VENUE'
+                  AND c.title LIKE CONCAT('%', b.booking_ref)
+                LIMIT 1
+                """, UUID.class, booking, user);
+        if (!existing.isEmpty()) return Map.of("id", existing.get(0));
         UUID id = UUID.randomUUID();
         if (jdbc.update("""
                 INSERT INTO conversations(id,kind,venue_id,title,created_by_user_id)
@@ -105,10 +134,39 @@ public class MessagingController {
             var existing = jdbc.queryForList("SELECT id FROM conversations WHERE kind = 'TEAM_GROUP' AND team_a_id = ?", UUID.class, req.teamAId());
             if (!existing.isEmpty()) return ResponseEntity.ok(Map.of("id", existing.get(0)));
             var team = teamService.requireTeam(req.teamAId());
-            jdbc.update("INSERT INTO conversations (id, kind, team_a_id, request_status, title, created_by_user_id, created_at, updated_at) VALUES (?, 'TEAM_GROUP', ?, 'ACCEPTED', ?, ?, ?, ?)",
-                    id, req.teamAId(), team.getName() + " Squad Chat", me.userId(), java.sql.Timestamp.from(now), java.sql.Timestamp.from(now));
-            jdbc.update("INSERT IGNORE INTO conversation_members (conversation_id, user_id, joined_at) SELECT ?, user_id, ? FROM team_memberships WHERE team_id = ? AND status = 'ACTIVE' AND is_permanent = TRUE",
+            jdbc.update("INSERT INTO conversations (id, kind, team_a_id, request_status, title, description, wallpaper, created_by_user_id, created_at, updated_at) VALUES (?, 'TEAM_GROUP', ?, 'ACCEPTED', ?, ?, 'TURF_DOODLE', ?, ?, ?)",
+                    id, req.teamAId(), team.getName() + " Squad Chat", "Official squad chat for " + team.getName(), me.userId(), java.sql.Timestamp.from(now), java.sql.Timestamp.from(now));
+            jdbc.update("INSERT IGNORE INTO conversation_members (conversation_id, user_id, role, joined_at) SELECT ?, user_id, IF(role='ADMIN','ADMIN','MEMBER'), ? FROM team_memberships WHERE team_id = ? AND status = 'ACTIVE' AND is_permanent = TRUE",
                     id, java.sql.Timestamp.from(now), req.teamAId());
+            return ResponseEntity.status(HttpStatus.CREATED).body(Map.of("id", id, "kind", kind));
+        }
+        if ("GROUP".equals(kind)) {
+            if (req.title() == null || req.title().isBlank()) {
+                throw ApiException.badRequest("TITLE_REQUIRED", "Give your group chat a name.");
+            }
+            String title = req.title().trim();
+            if (title.length() > 140) throw ApiException.badRequest("TITLE_TOO_LONG", "Group name must be 140 characters or fewer.");
+            String desc = req.description() != null ? req.description().trim() : "";
+            if (desc.length() > 500) throw ApiException.badRequest("DESC_TOO_LONG", "Group description must be 500 characters or fewer.");
+            String wallpaper = validWallpaper(req.wallpaper());
+            byte[] avatar = req.photo() == null || req.photo().isBlank() ? null : photos.sanitise(req.photo());
+            String avatarUrl = avatar == null ? null : "/api/v1/conversations/" + id + "/photo?v=" + now.toEpochMilli();
+            jdbc.update("""
+                    INSERT INTO conversations (id, kind, request_status, title, description, wallpaper, avatar_jpeg, avatar_url, created_by_user_id, created_at, updated_at)
+                    VALUES (?, 'GROUP', 'ACCEPTED', ?, ?, ?, ?, ?, ?, ?, ?)
+                    """, id, title, desc, wallpaper, avatar, avatarUrl, me.userId(), java.sql.Timestamp.from(now), java.sql.Timestamp.from(now));
+            jdbc.update("INSERT INTO conversation_members (conversation_id, user_id, role, joined_at) VALUES (?, ?, 'ADMIN', ?)",
+                    id, me.userId(), java.sql.Timestamp.from(now));
+            if (req.memberIds() != null) {
+                for (UUID memberId : req.memberIds().stream().filter(java.util.Objects::nonNull).distinct().toList()) {
+                    if (memberId.equals(me.userId())) continue;
+                    if (blockRepo.existsBlockBetween(me.userId(), memberId)) continue;
+                    if (jdbc.queryForList("SELECT id FROM users WHERE id=?", UUID.class, memberId).isEmpty()) continue;
+                    jdbc.update("INSERT IGNORE INTO conversation_members (conversation_id, user_id, role, joined_at) VALUES (?, ?, 'MEMBER', ?)",
+                            id, memberId, java.sql.Timestamp.from(now));
+                }
+            }
+            live.changed(recipients(id), "chat");
             return ResponseEntity.status(HttpStatus.CREATED).body(Map.of("id", id, "kind", kind));
         }
         if ("TEAM_OFFICIAL_DM".equals(kind)) {
@@ -200,6 +258,156 @@ public class MessagingController {
         },conversationId,before,conversationId,before);
     }
 
+    @GetMapping(value="/{id}/photo", produces="image/jpeg")
+    public ResponseEntity<byte[]> conversationPhoto(@PathVariable UUID id) {
+        access(id, CurrentUser.require().userId());
+        var data = jdbc.queryForList("SELECT avatar_jpeg FROM conversations WHERE id=? AND avatar_jpeg IS NOT NULL", byte[].class, id);
+        if (data.isEmpty()) throw ApiException.notFound("PHOTO_UNAVAILABLE", "Group photo unavailable.");
+        return ResponseEntity.ok().cacheControl(org.springframework.http.CacheControl.noStore()).body(data.get(0));
+    }
+
+    @GetMapping("/{id}/details")
+    public Map<String, Object> details(@PathVariable UUID id) {
+        UUID user = CurrentUser.require().userId();
+        String kind = access(id, user);
+        var row = jdbc.queryForMap("""
+                SELECT c.id, c.kind, c.title, c.description, c.wallpaper, c.avatar_url, c.team_a_id, c.team_b_id,
+                       t.logo_url AS team_logo_url
+                FROM conversations c LEFT JOIN teams t ON t.id = c.team_a_id WHERE c.id=?
+                """, id);
+        UUID teamAId = row.get("team_a_id") == null ? null : UUID.fromString(row.get("team_a_id").toString());
+        boolean canEdit = false;
+        boolean canManageMembers = false;
+        List<Map<String, Object>> participants;
+        if ("TEAM_GROUP".equals(kind) && teamAId != null) {
+            canEdit = teamService.isOfficialRepresentative(teamAId, user);
+            participants = jdbc.query("""
+                    SELECT u.id, u.display_name, u.public_player_id, pp.avatar_url, m.role
+                    FROM team_memberships m JOIN users u ON u.id=m.user_id LEFT JOIN player_profiles pp ON pp.user_id=u.id
+                    WHERE m.team_id=? AND m.status='ACTIVE' AND m.is_permanent=TRUE
+                    ORDER BY FIELD(m.role,'ADMIN','CO_ADMIN','CAPTAIN','MEMBER','GUEST'), u.display_name
+                    """, (r, i) -> Map.<String, Object>of(
+                        "userId", SqlUuid.get(r, "id"), "displayName", r.getString("display_name"),
+                        "publicPlayerId", r.getString("public_player_id"),
+                        "avatarUrl", java.util.Objects.toString(r.getString("avatar_url"), ""),
+                        "role", r.getString("role")), teamAId);
+        } else if ("GROUP".equals(kind)) {
+            var myRole = jdbc.queryForList("SELECT role FROM conversation_members WHERE conversation_id=? AND user_id=?", String.class, id, user);
+            canEdit = !myRole.isEmpty() && "ADMIN".equals(myRole.get(0));
+            canManageMembers = canEdit;
+            participants = jdbc.query("""
+                    SELECT u.id, u.display_name, u.public_player_id, pp.avatar_url, cm.role
+                    FROM conversation_members cm JOIN users u ON u.id=cm.user_id LEFT JOIN player_profiles pp ON pp.user_id=u.id
+                    WHERE cm.conversation_id=? ORDER BY FIELD(cm.role,'ADMIN','MEMBER'), u.display_name
+                    """, (r, i) -> Map.<String, Object>of(
+                        "userId", SqlUuid.get(r, "id"), "displayName", r.getString("display_name"),
+                        "publicPlayerId", r.getString("public_player_id"),
+                        "avatarUrl", java.util.Objects.toString(r.getString("avatar_url"), ""),
+                        "role", r.getString("role")), id);
+        } else {
+            canEdit = false;
+            participants = List.of();
+        }
+        String avatarUrl = row.get("avatar_url") != null ? row.get("avatar_url").toString()
+                : (row.get("team_logo_url") != null ? row.get("team_logo_url").toString() : "");
+        return Map.<String, Object>ofEntries(
+                Map.entry("id", id),
+                Map.entry("kind", kind),
+                Map.entry("title", java.util.Objects.toString(row.get("title"), "Conversation")),
+                Map.entry("description", java.util.Objects.toString(row.get("description"), "")),
+                Map.entry("wallpaper", java.util.Objects.toString(row.get("wallpaper"), "TURF_DOODLE")),
+                Map.entry("avatarUrl", avatarUrl),
+                Map.entry("canEdit", canEdit),
+                Map.entry("canManageMembers", canManageMembers),
+                Map.entry("participants", participants));
+    }
+
+    @org.springframework.web.bind.annotation.PutMapping("/{id}/settings")
+    @Transactional
+    public Map<String, Object> updateSettings(@PathVariable UUID id, @RequestBody ChatSettingsRequest req) {
+        UUID user = CurrentUser.require().userId();
+        String kind = access(id, user);
+        var row = jdbc.queryForMap("SELECT team_a_id FROM conversations WHERE id=?", id);
+        UUID teamAId = row.get("team_a_id") == null ? null : UUID.fromString(row.get("team_a_id").toString());
+        boolean canEditMetadata = false;
+        if ("TEAM_GROUP".equals(kind) && teamAId != null) {
+            canEditMetadata = teamService.isOfficialRepresentative(teamAId, user);
+        } else if ("GROUP".equals(kind)) {
+            var myRole = jdbc.queryForList("SELECT role FROM conversation_members WHERE conversation_id=? AND user_id=?", String.class, id, user);
+            canEditMetadata = !myRole.isEmpty() && "ADMIN".equals(myRole.get(0));
+        }
+        boolean changingMetadata = req.title() != null || req.description() != null || req.photo() != null || Boolean.TRUE.equals(req.removePhoto());
+        if (changingMetadata && !canEditMetadata) {
+            throw ApiException.forbidden("CHAT_EDIT_DENIED", "Only group admins or team admin, co-admins, and captains can edit group details.");
+        }
+        var now = clock.instant();
+        if (req.title() != null && !req.title().isBlank()) {
+            String title = req.title().trim();
+            if (title.length() > 140) throw ApiException.badRequest("TITLE_TOO_LONG", "Title must be 140 characters or fewer.");
+            jdbc.update("UPDATE conversations SET title=?, updated_at=? WHERE id=?", title, java.sql.Timestamp.from(now), id);
+        }
+        if (req.description() != null) {
+            String desc = req.description().trim();
+            if (desc.length() > 500) throw ApiException.badRequest("DESC_TOO_LONG", "Description must be 500 characters or fewer.");
+            jdbc.update("UPDATE conversations SET description=?, updated_at=? WHERE id=?", desc, java.sql.Timestamp.from(now), id);
+        }
+        if (req.wallpaper() != null && !req.wallpaper().isBlank()) {
+            String wp = validWallpaper(req.wallpaper());
+            jdbc.update("UPDATE conversations SET wallpaper=? WHERE id=?", wp, id);
+        }
+        if (Boolean.TRUE.equals(req.removePhoto())) {
+            jdbc.update("UPDATE conversations SET avatar_jpeg=NULL, avatar_url=NULL WHERE id=?", id);
+        } else if (req.photo() != null && !req.photo().isBlank()) {
+            byte[] clean = photos.sanitise(req.photo());
+            String url = "/api/v1/conversations/" + id + "/photo?v=" + now.toEpochMilli();
+            jdbc.update("UPDATE conversations SET avatar_jpeg=?, avatar_url=? WHERE id=?", clean, url, id);
+        }
+        live.changed(recipients(id), "chat");
+        return details(id);
+    }
+
+    @PostMapping("/{id}/members")
+    @Transactional
+    public Map<String, Object> addGroupMember(@PathVariable UUID id, @Valid @RequestBody GroupMemberRequest req) {
+        UUID user = CurrentUser.require().userId();
+        if (!"GROUP".equals(access(id, user))) {
+            throw ApiException.badRequest("NOT_CUSTOM_GROUP", "Only custom group chats support adding members here. Manage squad members from Teams.");
+        }
+        var myRole = jdbc.queryForList("SELECT role FROM conversation_members WHERE conversation_id=? AND user_id=?", String.class, id, user);
+        if (myRole.isEmpty() || !"ADMIN".equals(myRole.get(0))) {
+            throw ApiException.forbidden("GROUP_ADMIN_REQUIRED", "Only the group admin can add members.");
+        }
+        if (blockRepo.existsBlockBetween(user, req.userId())) {
+            throw ApiException.forbidden("USER_BLOCKED", "Cannot add this player due to block settings.");
+        }
+        if (jdbc.queryForList("SELECT id FROM users WHERE id=?", UUID.class, req.userId()).isEmpty()) {
+            throw ApiException.notFound("USER_NOT_FOUND", "Player not found.");
+        }
+        jdbc.update("INSERT IGNORE INTO conversation_members (conversation_id, user_id, role, joined_at) VALUES (?, ?, 'MEMBER', ?)",
+                id, req.userId(), java.sql.Timestamp.from(clock.instant()));
+        live.changed(recipients(id), "chat");
+        return details(id);
+    }
+
+    @org.springframework.web.bind.annotation.DeleteMapping("/{id}/members/{memberId}")
+    @Transactional
+    public Map<String, String> removeGroupMember(@PathVariable UUID id, @PathVariable UUID memberId) {
+        UUID user = CurrentUser.require().userId();
+        if (!"GROUP".equals(access(id, user))) {
+            throw ApiException.badRequest("NOT_CUSTOM_GROUP", "Manage squad members from Teams.");
+        }
+        if (!user.equals(memberId)) {
+            var myRole = jdbc.queryForList("SELECT role FROM conversation_members WHERE conversation_id=? AND user_id=?", String.class, id, user);
+            if (myRole.isEmpty() || !"ADMIN".equals(myRole.get(0))) {
+                throw ApiException.forbidden("GROUP_ADMIN_REQUIRED", "Only the group admin can remove other members.");
+            }
+        }
+        var prior = recipients(id);
+        jdbc.update("DELETE FROM conversation_members WHERE conversation_id=? AND user_id=?", id, memberId);
+        live.changed(prior, "chat");
+        return Map.of("status", "removed");
+    }
+
     @GetMapping(value="/{id}/messages/{message}/photo", produces="image/jpeg")
     public ResponseEntity<byte[]> photo(@PathVariable UUID id,@PathVariable UUID message) {
         access(id,CurrentUser.require().userId());
@@ -240,7 +448,7 @@ public class MessagingController {
                     SELECT tm.id FROM team_memberships tm JOIN conversations c
                     ON tm.team_id IN (c.team_a_id,c.team_b_id)
                     WHERE c.id=? AND tm.team_id=? AND tm.user_id=? AND tm.status='ACTIVE' AND tm.is_permanent
-                    AND tm.role IN ('CAPTAIN','CO_CAPTAIN') FOR UPDATE
+                    AND tm.role IN ('ADMIN','CO_ADMIN','CAPTAIN') FOR UPDATE
                     """,conversationId,team,user).isEmpty())
                 throw ApiException.forbidden("IDENTITY","Choose an authorised participating team.");
         } else if (team!=null) throw ApiException.badRequest("IDENTITY","Send as yourself in this conversation.");
@@ -267,7 +475,12 @@ public class MessagingController {
     }
 
     public record Preferences(Boolean muted, UUID readThrough) {}
-    public record CreateConvRequest(@NotBlank String kind, UUID teamAId, UUID teamBId, UUID targetUserId, String title) {}
+    public record CreateConvRequest(@NotBlank String kind, UUID teamAId, UUID teamBId, UUID targetUserId, String title,
+                                    String description, String wallpaper, List<UUID> memberIds,
+                                    @jakarta.validation.constraints.Size(max=699052) String photo) {}
+    public record ChatSettingsRequest(String title, String description, String wallpaper,
+                                      @jakarta.validation.constraints.Size(max=699052) String photo, Boolean removePhoto) {}
+    public record GroupMemberRequest(@NotNull UUID userId) {}
     public record SendMessageRequest(@NotBlank @jakarta.validation.constraints.Size(max=3000) String body,
             UUID representingTeamId, UUID clientId, @jakarta.validation.constraints.Size(max=699052) String photo) {}
 }

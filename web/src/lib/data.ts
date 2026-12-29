@@ -2,6 +2,7 @@
 import { useEffect, useState, useCallback } from "react";
 import { apiFetch } from "./api";
 import { useAuth } from "./auth";
+import { plainError, plainStatus } from "./plain";
 export type Load<T> = { data?: T; error?: string; reload: () => void };
 export function useData<T>(path: string | null, background = false): Load<T> {
   const { user } = useAuth();
@@ -25,10 +26,10 @@ export function useData<T>(path: string | null, background = false): Load<T> {
 }
 export const message = (e: unknown) =>
   e instanceof TypeError
-    ? "Couldn’t connect to PlayGrid. Check your connection and retry."
+    ? "Couldn’t connect to PlayGrid. Check your internet and try again."
     : e instanceof Error
-      ? e.message
-      : "Please retry.";
+      ? plainError(e.message)
+      : "Couldn’t finish that right now. Please try again.";
 export const send = <T = unknown>(
   path: string,
   body?: unknown,
@@ -69,10 +70,7 @@ export function paise(amount: string) {
   return Number(r + p.padEnd(2, "0"));
 }
 export function label(text: string) {
-  return text
-    ?.replaceAll("_", " ")
-    .toLowerCase()
-    .replace(/^./, (c) => c.toUpperCase());
+  return plainStatus(text);
 }
 export type Named = { id: string; name: string };
 export type Page<T> = { items: T[]; totalPages: number };
@@ -104,6 +102,11 @@ export type Team = Named & {
   publicTeamId: string;
   status: string;
   captainUserId: string;
+  adminUserId?: string;
+  logoUrl?: string;
+  tagline?: string;
+  homeGround?: string;
+  jerseyColor?: string;
   canManage: boolean;
   bio: string;
   sportFormatId: string;
@@ -187,3 +190,15 @@ export type Booking = {
   cancellationReason?: string;
 };
 export const localVenues = "/venues?lat=11.0168&lon=76.9558";
+export function resolveMedia(url?: string | null): string {
+  if (!url) return "";
+  if (url.startsWith("/api/v1/")) {
+    return (
+      (process.env.NEXT_PUBLIC_API_BASE_URL || "http://localhost:8080/api/v1").replace(
+        /\/api\/v1\/?$/,
+        "",
+      ) + url
+    );
+  }
+  return /^\/(?!\/)[a-zA-Z0-9_./?=&-]+$/.test(url) ? url : "";
+}

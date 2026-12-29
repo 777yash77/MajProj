@@ -270,6 +270,20 @@ export default function Home() {
               Illustrated demo venues
             </small>
           </section>
+          <section className="card flow">
+            <div className="between">
+              <div className="row">
+                <Icon name="contract" size={22} />
+                <div>
+                  <h3>Open Contracts</h3>
+                  <small>Single matches, 5-match series &amp; shared turf splits.</small>
+                </div>
+              </div>
+              <Link prefetch={false} href="/contracts" className="btn secondary">
+                Browse <Icon name="arrow" size={16} />
+              </Link>
+            </div>
+          </section>
           <section className="flow">
             <Section title="Open challenges" href="/challenges" />
             <Result

@@ -75,31 +75,43 @@ export function Payments({ id, reload }: { id: string; reload: () => void }) {
                     Claimed {formatInr(o.claimedPaise)} · Acknowledged{" "}
                     {formatInr(o.acknowledgedPaise)}
                   </small>
-                  {o.payerUserId === user?.userId && o.status === "OPEN" && (
-                    <form
-                      className="flow"
-                      onSubmit={(e) => {
-                        e.preventDefault();
-                        write("obligations/" + o.id + "/evidence", {
-                          claimedAmountPaise: o.amountPaise,
-                          method: "UPI_EXTERNAL",
-                          externalReference: fields(e.currentTarget).ref,
-                          idempotencyKey: crypto.randomUUID(),
-                        });
-                      }}
-                    >
-                      <label>
-                        Direct UPI reference (test mode)
-                        <input name="ref" required />
-                      </label>
-                      <small>
-                        Unverified until the recipient checks their own records.
-                      </small>
-                      <button disabled={a.busy} className="btn">
-                        Submit claim
-                      </button>
-                    </form>
-                  )}
+                  {o.payerUserId === user?.userId &&
+                    ["OPEN", "PARTIALLY_ACKNOWLEDGED", "DISPUTED"].includes(
+                      o.status,
+                    ) &&
+                    o.amountPaise - o.acknowledgedPaise > 0 && (
+                      <form
+                        className="flow"
+                        onSubmit={(e) => {
+                          e.preventDefault();
+                          const remaining = o.amountPaise - o.acknowledgedPaise;
+                          write("obligations/" + o.id + "/evidence", {
+                            claimedAmountPaise: remaining,
+                            method: "UPI_EXTERNAL",
+                            externalReference: fields(e.currentTarget).ref,
+                            idempotencyKey: crypto.randomUUID(),
+                          });
+                        }}
+                      >
+                        <label>
+                          {o.status === "DISPUTED"
+                            ? "Resubmit corrected UPI reference"
+                            : "Direct UPI reference (test mode)"}
+                          <input name="ref" required />
+                        </label>
+                        <small>
+                          Remaining balance:{" "}
+                          {formatInr(o.amountPaise - o.acknowledgedPaise)}.
+                          Unverified until the recipient checks their own
+                          records.
+                        </small>
+                        <button disabled={a.busy} className="btn">
+                          {o.status === "DISPUTED"
+                            ? "Resubmit claim"
+                            : "Submit claim"}
+                        </button>
+                      </form>
+                    )}
                 </div>
               ))}
               {s.pendingReview.map((c) => (

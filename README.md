@@ -28,14 +28,14 @@ If running MySQL locally, ensure `playgrid` and `playgrid_test` can be created/a
 docker compose -f infra/docker-compose.yml up -d
 ```
 
-### 1. Start Backend (`dev` profile)
+### 2. Start Backend (`dev` profile)
 ```powershell
 ./scripts/dev-start.ps1
 ```
 (Or: `cd backend; mvn spring-boot:run "-Dspring-boot.run.profiles=dev" "-Dmaven.compiler.release=20"`.)
 Backend listens on `http://localhost:8080`. Swagger UI: `http://localhost:8080/swagger-ui.html`. OpenAPI JSON: `http://localhost:8080/api/v1/openapi`.
 
-### 2. Start Next.js Web Client
+### 3. Start Next.js Web Client
 ```powershell
 cd web
 npm install
@@ -43,7 +43,7 @@ npm run dev
 ```
 Open `http://localhost:3000`.
 
-### 3. Run Flutter Mobile Client (requires Flutter SDK)
+### 4. Run Flutter Mobile Client (requires Flutter SDK)
 - **Android Emulator** (uses host alias `10.0.2.2`, NOT `localhost`):
   ```powershell
   cd mobile
@@ -55,7 +55,7 @@ Open `http://localhost:3000`.
   flutter run --dart-define=PLAYGRID_API_BASE_URL=http://<YOUR_PC_LAN_IP>:8080/api/v1
   ```
 
-### 4. Run Tests
+### 5. Run Tests
 ```powershell
 # Backend unit + real MySQL integration & concurrency tests
 cd backend; mvn test "-Dmaven.compiler.release=20"
@@ -70,7 +70,7 @@ cd web; npm run typecheck; npm run build; npx playwright test
 cd mobile; flutter analyze; flutter test
 ```
 
-### 5. Reset Dev Data
+### 6. Reset Dev Data
 ```powershell
 ./scripts/reset-dev.ps1
 ```

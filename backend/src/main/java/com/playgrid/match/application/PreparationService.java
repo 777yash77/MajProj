@@ -71,7 +71,7 @@ public class PreparationService {
         return db.queryForList("""
                 SELECT user_id FROM fixture_lineups WHERE fixture_id=?
                 UNION SELECT user_id FROM team_memberships WHERE team_id IN (?,?) AND status='ACTIVE'
-                  AND role IN ('CAPTAIN','CO_CAPTAIN')
+                  AND role IN ('ADMIN','CO_ADMIN','CAPTAIN')
                 UNION SELECT owner_user_id FROM venues WHERE id=?
                 """, UUID.class, g.id, g.home, g.away, g.venue);
     }

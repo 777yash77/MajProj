@@ -9,6 +9,8 @@ spring:
       maximum-pool-size: 25
 
 playgrid:
+  jwt:
+    secret: ${JWT_SECRET}
   cookie:
     secure: true
     same-site: Strict

@@ -105,8 +105,8 @@ public class BookingService {
         }
         if (teamId!=null && jdbc.queryForList("""
                 SELECT id FROM team_memberships WHERE team_id=? AND user_id=? AND status='ACTIVE'
-                AND role IN ('CAPTAIN','CO_CAPTAIN') AND is_permanent FOR UPDATE
-                """,teamId,userId).isEmpty()) throw ApiException.forbidden("TEAM_BOOKING","Only an administrator can book for a team.");
+                AND role IN ('ADMIN','CO_ADMIN','CAPTAIN') AND is_permanent FOR UPDATE
+                """,teamId,userId).isEmpty()) throw ApiException.forbidden("TEAM_BOOKING","Only a team admin, co-admin, or captain can book for a team.");
         BookingQuote quote = quoteRepo.findById(quoteId)
                 .orElseThrow(() -> ApiException.notFound("QUOTE_NOT_FOUND", "Quote not found"));
         if (!quote.getRequestedByUserId().equals(userId)) {
@@ -119,6 +119,10 @@ public class BookingService {
         // Transactional row lock on ONLY this resource (unrelated resources are never locked).
         Resource resource = resourceRepo.findByIdForUpdate(quote.getResourceId())
                 .orElseThrow(() -> ApiException.notFound("RESOURCE_NOT_FOUND", "Resource not found"));
+        Venue lockedVenue = venueAccess.requireVenue(resource.getVenueId());
+        if (!resource.isActive() || !"APPROVED".equals(lockedVenue.getApprovalStatus())) {
+            throw ApiException.conflict("VENUE_UNAVAILABLE", "Venue or court was closed or deactivated after this quote was created");
+        }
         // Proactively release any expired holds on this resource before checking conflicts
         releaseExpiredHoldsForResource(resource.getId(), now);
 
@@ -180,6 +184,9 @@ public class BookingService {
         venueAccess.requireBookingManager(venueId, actorId);
         if (!endAt.isAfter(startAt)) {
             throw ApiException.badRequest("INVALID_RANGE", "endAt must be after startAt");
+        }
+        if (agreedTotalPaise < 0) {
+            throw ApiException.badRequest("INVALID_AMOUNT", "Agreed walk-in amount cannot be negative");
         }
         Resource resource = resourceRepo.findByIdForUpdate(resourceId)
                 .orElseThrow(() -> ApiException.notFound("RESOURCE_NOT_FOUND", "Resource not found"));
@@ -263,8 +270,39 @@ public class BookingService {
         bookingRepo.save(b);
         jdbc.update("UPDATE booking_allocations SET allocation_status = 'RELEASED', released_at = ? WHERE booking_id = ? AND allocation_status <> 'RELEASED'",
                 java.sql.Timestamp.from(now), bookingId);
+        // Cancel unstarted linked fixtures and notify participating team leaders so no match is silently orphaned.
+        String cancelReason = b.getCancellationReason();
+        List<UUID> affectedFixtures = jdbc.queryForList("""
+                SELECT id FROM fixtures WHERE booking_id = ?
+                  AND status IN ('DRAFT','OPPONENT_CONFIRMED','LINEUPS_CONFIRMED','AWAITING_CHECK_IN','READY_TO_START','SCHEDULED','CHECK_IN_OPEN')
+                FOR UPDATE
+                """, UUID.class, bookingId);
+        if (!affectedFixtures.isEmpty()) {
+            jdbc.update("""
+                    UPDATE fixtures SET status = 'CANCELLED', updated_at = ?
+                    WHERE booking_id = ?
+                      AND status IN ('DRAFT','OPPONENT_CONFIRMED','LINEUPS_CONFIRMED','AWAITING_CHECK_IN','READY_TO_START','SCHEDULED','CHECK_IN_OPEN')
+                    """, java.sql.Timestamp.from(now), bookingId);
+            for (UUID fxId : affectedFixtures) {
+                List<UUID> reps = jdbc.queryForList("""
+                        SELECT DISTINCT m.user_id FROM fixtures f
+                        JOIN team_memberships m ON m.team_id IN (f.home_team_id, f.away_team_id)
+                        WHERE f.id = ? AND m.status = 'ACTIVE' AND m.role IN ('ADMIN','CO_ADMIN','CAPTAIN')
+                        """, UUID.class, fxId);
+                for (UUID rep : reps) {
+                    jdbc.update("""
+                            INSERT INTO notifications (id, recipient_user_id, category, severity, title, body, action_link, reference_type, reference_id, simulated, produced_at, created_at)
+                            VALUES (?, ?, 'MATCH', 'WARNING', 'Match cancelled — booking released', ?, ?, 'FIXTURE', ?, FALSE, ?, ?)
+                            """, UUID.randomUUID(), rep, "Booking " + b.getBookingRef() + " was cancelled: " + cancelReason,
+                            "/matches?id=" + fxId, fxId, java.sql.Timestamp.from(now), java.sql.Timestamp.from(now));
+                }
+            }
+        }
+        // Cancel purely OPEN (unclaimed) payment obligations linked to the cancelled booking.
+        jdbc.update("UPDATE payment_obligations SET status = 'CANCELLED', updated_at = ? WHERE booking_id = ? AND status = 'OPEN' AND acknowledged_paise = 0 AND claimed_paise = 0",
+                java.sql.Timestamp.from(now), bookingId);
         audit.record(actorId, "BOOKING_CANCELLED", "BOOKING", b.getId(), b.getVenueId(), b.getTeamId(),
-                Map.of("ref", b.getBookingRef(), "reason", b.getCancellationReason()));
+                Map.of("ref", b.getBookingRef(), "reason", cancelReason, "cancelledFixtures", affectedFixtures.size()));
         return b;
     }
 
