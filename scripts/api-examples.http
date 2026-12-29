@@ -1,0 +1,44 @@
+### PlayGrid REST API Examples (Dev Only)
+@base = http://localhost:8080/api/v1
+
+### Health check
+GET http://localhost:8080/actuator/health
+
+### List approved venues (public)
+GET {{base}}/venues
+
+### List sports & formats (public)
+GET {{base}}/sports/formats
+
+### Sign in as Captain A (dev demo account)
+# @name loginCapA
+POST {{base}}/auth/login
+Content-Type: application/json
+
+{
+  "email": "captain.a@playgrid.local",
+  "password": "PlayGrid@Dev2026",
+  "clientType": "WEB"
+}
+
+### Get current profile
+GET {{base}}/me
+Authorization: Bearer {{loginCapA.response.body.accessToken}}
+
+### Sign in as Owner CBE
+# @name loginOwner
+POST {{base}}/auth/login
+Content-Type: application/json
+
+{
+  "email": "owner.cbe@playgrid.local",
+  "password": "PlayGrid@Dev2026",
+  "clientType": "WEB"
+}
+
+### Get Owner Managed Venues
+GET {{base}}/owner/venues
+Authorization: Bearer {{loginOwner.response.body.accessToken}}
+
+### District Standings (public)
+GET {{base}}/standings

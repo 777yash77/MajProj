@@ -1,0 +1,68 @@
+# PlayGrid Root .gitignore
+
+# Secrets & environment
+.env
+.env.*
+!.env.example
+application-local.yml
+application-local.properties
+backend/src/main/resources/application-local.yml
+backend/src/main/resources/application-local.properties
+*.pem
+*.key
+*.p12
+*.jks
+credentials.json
+service-account*.json
+
+# Java / Maven
+target/
+*.class
+*.jar
+!**/gradle/wrapper/gradle-wrapper.jar
+*.war
+*.log
+hs_err_pid*
+
+# Local dev runtime data (embedded PG, local private media/evidence store)
+.playgrid-data/
+data/
+storage/
+uploads/
+evidence/
+
+# Node / Next.js
+node_modules/
+.next/
+out/
+dist/
+*.tsbuildinfo
+playwright-report/
+test-results/
+npm-debug.log*
+pnpm-debug.log*
+
+# Flutter / Dart
+mobile/.dart_tool/
+mobile/.flutter-plugins
+mobile/.flutter-plugins-dependencies
+mobile/.packages
+mobile/.pub-cache/
+mobile/.pub/
+mobile/build/
+mobile/android/.gradle/
+mobile/android/local.properties
+mobile/ios/Pods/
+mobile/*.iml
+
+# IDE / OS
+.idea/
+.vscode/
+*.swp
+*.swo
+.DS_Store
+Thumbs.db
+desktop.ini
+
+web/.next-pg2/
+backend/target-pg2.xml

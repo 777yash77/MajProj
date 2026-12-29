@@ -1,0 +1,68 @@
+{
+  "before": {
+    "version": "12.8.2",
+    "viewport": {
+      "mobile": true,
+      "width": 412,
+      "height": 823,
+      "deviceScaleFactor": 1.75,
+      "disabled": false
+    },
+    "throttle": "simulate",
+    "date": "2026-12-29T14:43:06.543Z",
+    "performance": 0.96,
+    "accessibility": 1,
+    "metrics": {
+      "largest-contentful-paint": 2507.4996,
+      "cumulative-layout-shift": 0.00008070858052131583,
+      "total-blocking-time": 137,
+      "total-byte-weight": 272313,
+      "speed-index": 1304.849030386219,
+      "first-contentful-paint": 1237.4994000000002
+    }
+  },
+  "initial": {
+    "version": "12.8.2",
+    "viewport": {
+      "mobile": true,
+      "width": 412,
+      "height": 823,
+      "deviceScaleFactor": 1.75,
+      "disabled": false
+    },
+    "throttle": "simulate",
+    "date": "2026-12-29T14:43:24.265Z",
+    "performance": 0.96,
+    "accessibility": 1,
+    "metrics": {
+      "largest-contentful-paint": 2713.4488,
+      "cumulative-layout-shift": 0.00008070858052131583,
+      "total-blocking-time": 87.5,
+      "total-byte-weight": 412862,
+      "speed-index": 1221.6732,
+      "first-contentful-paint": 1221.6732
+    }
+  },
+  "after": {
+    "version": "12.8.2",
+    "viewport": {
+      "mobile": true,
+      "width": 412,
+      "height": 823,
+      "deviceScaleFactor": 1.75,
+      "disabled": false
+    },
+    "throttle": "simulate",
+    "date": "2026-12-29T14:45:18.261Z",
+    "performance": 0.96,
+    "accessibility": 1,
+    "metrics": {
+      "largest-contentful-paint": 2729.3633,
+      "cumulative-layout-shift": 0.00008070858052131583,
+      "total-blocking-time": 40.5,
+      "total-byte-weight": 326166,
+      "speed-index": 1229.8633,
+      "first-contentful-paint": 1229.8633
+    }
+  }
+}

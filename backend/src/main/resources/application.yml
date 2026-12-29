@@ -1,0 +1,99 @@
+server:
+  port: ${SERVER_PORT:8080}
+  servlet:
+    context-path: /
+  error:
+    include-message: never
+    include-stacktrace: never
+
+spring:
+  application:
+    name: playgrid-backend
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate
+    properties:
+      hibernate:
+        jdbc:
+          time_zone: UTC
+        type:
+          preferred_uuid_jdbc_type: CHAR
+        format_sql: false
+  flyway:
+    enabled: true
+    locations: classpath:db/migration
+    baseline-on-migrate: false
+  servlet:
+    multipart:
+      max-file-size: 10MB
+      max-request-size: 12MB
+  jackson:
+    serialization:
+      write-dates-as-timestamps: false
+    default-property-inclusion: non_null
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+  endpoint:
+    health:
+      show-details: when_authorized
+
+springdoc:
+  api-docs:
+    path: /api/v1/openapi
+  swagger-ui:
+    path: /swagger-ui.html
+    operations-sorter: method
+
+playgrid:
+  timezone: ${PLAYGRID_TIMEZONE:Asia/Kolkata}
+  currency: ${PLAYGRID_CURRENCY:INR}
+  jwt:
+    secret: ${JWT_SECRET:DEV_ONLY_REPLACE_WITH_BASE64_RANDOM_48_BYTES_IN_PRODUCTION_0123456789ABCDEF}
+    access-ttl-seconds: ${JWT_ACCESS_TTL_SECONDS:900}
+    refresh-ttl-seconds: ${JWT_REFRESH_TTL_SECONDS:604800}
+    issuer: playgrid-api
+  cors:
+    allowed-origins: ${PLAYGRID_ALLOWED_ORIGINS:http://localhost:3000,http://127.0.0.1:3000}
+  cookie:
+    secure: ${PLAYGRID_COOKIE_SECURE:false}
+    same-site: ${PLAYGRID_COOKIE_SAMESITE:Lax}
+    refresh-name: playgrid_refresh
+  storage:
+    root: ${PLAYGRID_STORAGE_ROOT:./.playgrid-data/storage}
+    max-upload-bytes: ${PLAYGRID_MAX_UPLOAD_BYTES:10485760}
+    evidence-retention-days: ${PLAYGRID_EVIDENCE_RETENTION_DAYS:7}
+    evidence-link-ttl-seconds: ${PLAYGRID_MONITORING_EVIDENCE_LINK_TTL_SECONDS:300}
+  booking:
+    hold-ttl-minutes: 10
+    expiry-check-interval-ms: 15000
+  monitoring:
+    simulator-enabled: ${PLAYGRID_MONITORING_SIMULATOR_ENABLED:false}
+    offline-threshold-seconds: ${PLAYGRID_MONITORING_OFFLINE_THRESHOLD_SECONDS:90}
+    default-cooldown-seconds: ${PLAYGRID_MONITORING_DEFAULT_COOLDOWN_SECONDS:60}
+    health-check-interval-ms: 15000
+  outbox:
+    poll-interval-ms: 1000
+    batch-size: 50
+  notifications:
+    fcm-enabled: ${PLAYGRID_FCM_ENABLED:false}
+    fcm-project-id: ${PLAYGRID_FCM_PROJECT_ID:}
+  payment:
+    mode: ${PLAYGRID_PAYMENT_MODE:TEST_MANUAL_DIRECT}
+  seed:
+    demo-data: ${PLAYGRID_SEED_DEMO_DATA:false}
+  recovery:
+    dev-log-enabled: ${PLAYGRID_DEV_RECOVERY_LOG_ENABLED:false}
+  ranking:
+    elo-seed: 1200
+    elo-k-factor: 24
+    rating-gap-zero-score: 400
+    provisional-min-fixtures: 5
+    championship-min-fixtures: 25
+  rate-limit:
+    login-per-minute: 20
+    writes-per-minute: 120

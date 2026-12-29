@@ -1,0 +1,26 @@
+# Production profile: strictly disables demo data, dev recovery log, and VenueGuard simulator.
+spring:
+  datasource:
+    url: ${DB_URL}
+    username: ${DB_USERNAME}
+    password: ${DB_PASSWORD}
+    driver-class-name: com.mysql.cj.jdbc.Driver
+    hikari:
+      maximum-pool-size: 25
+
+playgrid:
+  cookie:
+    secure: true
+    same-site: Strict
+  monitoring:
+    simulator-enabled: false
+  seed:
+    demo-data: false
+  recovery:
+    dev-log-enabled: false
+
+springdoc:
+  api-docs:
+    enabled: false
+  swagger-ui:
+    enabled: false

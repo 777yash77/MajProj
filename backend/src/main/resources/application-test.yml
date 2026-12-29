@@ -1,0 +1,40 @@
+spring:
+  config:
+    import:
+      - optional:classpath:application-local.yml
+      - optional:file:../.env[.properties]
+      - optional:file:.env[.properties]
+  datasource:
+    url: ${TEST_DB_URL:jdbc:mysql://127.0.0.1:3306/playgrid_test?createDatabaseIfNotExist=true&useSSL=false&allowPublicKeyRetrieval=true&connectionTimeZone=UTC&forceConnectionTimeZoneToSession=true&serverTimezone=UTC}
+    username: ${DB_USERNAME:root}
+    password: ${DB_PASSWORD:}
+    driver-class-name: com.mysql.cj.jdbc.Driver
+    hikari:
+      maximum-pool-size: 10
+  jpa:
+    hibernate:
+      ddl-auto: validate
+  flyway:
+    enabled: true
+    clean-disabled: false
+
+playgrid:
+  jwt:
+    secret: TEST_ONLY_SECRET_0123456789ABCDEF0123456789ABCDEF0123456789ABCDEF
+    access-ttl-seconds: 900
+    refresh-ttl-seconds: 86400
+  monitoring:
+    simulator-enabled: true
+    offline-threshold-seconds: 2
+    health-check-interval-ms: 600000
+  outbox:
+    poll-interval-ms: 600000
+  booking:
+    hold-ttl-minutes: 10
+    expiry-check-interval-ms: 600000
+  seed:
+    demo-data: false
+  recovery:
+    dev-log-enabled: true
+  storage:
+    root: ./target/test-storage

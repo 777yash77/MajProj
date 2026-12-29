@@ -1,0 +1,289 @@
+import 'package:material_ui/material_ui.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
+import '../../core/widgets.dart';
+import '../auth/auth_provider.dart';
+
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import '../../main.dart' show themeMode;
+import '../onboarding/setup.dart';
+import '../play/games.dart';
+import 'explore.dart';
+import 'community.dart';
+import 'nearby.dart';
+import 'club.dart';
+
+class ShellScreen extends ConsumerStatefulWidget {
+  const ShellScreen({super.key});
+  @override
+  ConsumerState<ShellScreen> createState() => _Shell();
+}
+
+class _Shell extends ConsumerState<ShellScreen> {
+  int index = 0;
+  @override
+  Widget build(BuildContext context) {
+    final u = ref.watch(authProvider).valueOrNull;
+    if (u == null)
+      return const Scaffold(body: Center(child: CircularProgressIndicator()));
+    final owner = u.hasRole('VENUE_OWNER') || u.hasRole('VENUE_STAFF');
+    final security = u.canAccessVenueGuard;
+    final captain = u.hasRole('TEAM_CAPTAIN');
+    return Scaffold(
+        appBar: AppBar(
+            title: const Text('PlayGrid',
+                style: TextStyle(
+                    fontWeight: FontWeight.w900,
+                    fontStyle: FontStyle.italic,
+                    letterSpacing: -1)),
+            actions: [
+              IconButton(
+                  tooltip: 'Messages',
+                  icon: const Icon(Icons.chat_bubble_outline),
+                  onPressed: () => context.push('/more/Messages')),
+              IconButton(
+                  tooltip: 'Notifications',
+                  icon: const Icon(Icons.notifications_outlined),
+                  onPressed: () => context.push('/notifications')),
+              if (security)
+                IconButton(
+                    tooltip: 'VenueGuard',
+                    icon: const Icon(Icons.shield_outlined),
+                    onPressed: () => context.push('/owner/monitoring')),
+              IconButton(
+                  tooltip: 'Switch theme',
+                  icon: const Icon(Icons.contrast),
+                  onPressed: () {
+                    final next = !ref.read(themeMode);
+                    ref.read(themeMode.notifier).state = next;
+                    const FlutterSecureStorage()
+                        .write(key: 'theme', value: next ? 'dark' : 'light');
+                  })
+            ]),
+        body: SafeArea(
+            child: switch (index) {
+          0 => const Home(),
+          1 => const Venues(),
+          2 => const Play(),
+          3 => owner
+              ? const Desk()
+              : captain
+                  ? const Teams()
+                  : const Community(),
+          _ => const Profile()
+        }),
+        bottomNavigationBar: NavigationBar(
+            selectedIndex: index,
+            onDestinationSelected: (i) => setState(() => index = i),
+            destinations: [
+              const NavigationDestination(
+                  icon: Icon(Icons.home_outlined), label: 'Home'),
+              const NavigationDestination(
+                  icon: Icon(Icons.stadium_outlined), label: 'Venues'),
+              const NavigationDestination(
+                  icon: Icon(Icons.bolt), label: 'Play'),
+              NavigationDestination(
+                  icon: Icon(owner
+                      ? Icons.business_outlined
+                      : captain
+                          ? Icons.groups_outlined
+                          : Icons.forum_outlined),
+                  label: owner
+                      ? 'Desk'
+                      : captain
+                          ? 'Teams'
+                          : 'Feed'),
+              const NavigationDestination(
+                  icon: Icon(Icons.person_outline), label: 'Profile')
+            ]));
+  }
+}
+
+class Home extends ConsumerStatefulWidget {
+  const Home({super.key});
+  @override
+  ConsumerState<Home> createState() => _Home();
+}
+
+class _Home extends ConsumerState<Home> {
+  String? selected;
+  @override
+  Widget build(BuildContext context) => Remote(settingsPath, (raw) {
+        final p = raw as Data;
+        if (!p['completed'] || rows(p['sports']).isEmpty)
+          return Remote('/districts', (d) => Wizard(p, rows(d)));
+        final choices = rows(p['sports']);
+        final sport = choices.any((s) => s['code'] == selected)
+            ? selected!
+            : choices.first['code'] as String;
+        final court = individual.contains(sport);
+        final active = choices.firstWhere((s) => s['code'] == sport);
+        return RefreshIndicator(
+            onRefresh: () async {
+              ref.invalidate(resources);
+            },
+            child: ListView(padding: const EdgeInsets.all(16), children: [
+              ClipRRect(
+                  borderRadius: BorderRadius.circular(14),
+                  child: Container(
+                      padding: const EdgeInsets.all(18),
+                      decoration: BoxDecoration(
+                          color: Color(0xff101820),
+                          image: DecorationImage(
+                              image: ResizeImage(
+                                  AssetImage('assets/$sport.webp'),
+                                  width: 384),
+                              fit: BoxFit.cover,
+                              alignment: Alignment(.15, 0),
+                              opacity: .55)),
+                      child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          spacing: 14,
+                          children: [
+                            Text("Hi, ${p['firstName']}",
+                                style: const TextStyle(
+                                    color: Colors.white,
+                                    fontSize: 24,
+                                    fontWeight: FontWeight.w900)),
+                            const Text('YOUR GAME.',
+                                style: TextStyle(
+                                    color: Color(0xffc5f542),
+                                    fontStyle: FontStyle.italic,
+                                    fontSize: 30,
+                                    fontWeight: FontWeight.w900)),
+                            FilledButton.icon(
+                                style: FilledButton.styleFrom(
+                                    backgroundColor: const Color(0xffc5f542),
+                                    foregroundColor: const Color(0xff101820)),
+                                onPressed: () => context.push('/games/$sport'),
+                                icon: const Icon(Icons.bolt),
+                                label: const Text('Play Now'))
+                          ]))),
+              const SizedBox(height: 12),
+              Wrap(
+                  spacing: 6,
+                  children: choices
+                      .map((s) => ChoiceChip(
+                          label: Text(s['code']),
+                          avatar: SportIcon(s['code'], size: 19),
+                          selected: sport == s['code'],
+                          onSelected: (_) =>
+                              setState(() => selected = s['code'])))
+                      .toList()),
+              Wrap(spacing: 10, children: [
+                for (final s in [
+                  'Bookings',
+                  'Teams',
+                  'Feed',
+                  'Messages',
+                  'Rankings',
+                  'Matches'
+                ])
+                  ActionChip(
+                      label: Text(s), onPressed: () => context.push('/more/$s'))
+              ]),
+              const SizedBox(height: 12),
+              if (active['goal'] == 'CREATE')
+                FilledButton(
+                    onPressed: () => Navigator.push(context,
+                        MaterialPageRoute(builder: (_) => const ClubRoom())),
+                    child: const Text('Create a team')),
+              if (court) Nearby(p, active),
+              Remote(
+                  court
+                      ? '/courts/players?sport=$sport'
+                      : '/discovery/teams?sport=$sport&open=true',
+                  (data) => Panel([
+                        TitleText(
+                            court ? 'Compatible players' : 'Recruiting teams'),
+                        if (rows(data).isEmpty)
+                          const Text('No matches in range yet.'),
+                        for (final item in rows(data).take(3))
+                          Text(
+                              "${item['name']} · ${item['reason'] ?? "${item['distanceKm']} km"}"),
+                        OutlinedButton(
+                            onPressed: () => context
+                                .push(court ? '/games/$sport' : '/more/Teams'),
+                            child: Text(
+                                court ? 'Court invitations' : 'Find a team'))
+                      ])),
+              if (!court) Nearby(p, active),
+              Remote(
+                  '/fixtures',
+                  (data) => Panel([
+                        const TitleText('Upcoming matches'),
+                        ...rows(data)
+                            .where((f) => DateTime.parse(f['startAt'])
+                                .isAfter(DateTime.now()))
+                            .take(3)
+                            .map((f) => Text(
+                                "${f['homeTeamName']} vs ${f['awayTeamName']} · ${localTime(f['startAt'])}")),
+                        TextButton(
+                            onPressed: () => context.push('/more/Matches'),
+                            child: const Text('Review fixtures'))
+                      ])),
+              Remote(
+                  '/notifications?unreadOnly=true&limit=3',
+                  (data) => Panel([
+                        const TitleText('Unread alerts'),
+                        if (rows(data).isEmpty)
+                          const Text('You’re all caught up.'),
+                        for (final n in rows(data))
+                          Text(
+                              "${n['simulated'] == true ? 'SIMULATED · ' : ''}${n['title']}")
+                      ])),
+            ]));
+      });
+}
+
+class Profile extends ConsumerWidget {
+  const Profile({super.key});
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final u = ref.watch(authProvider).requireValue!;
+    return ListView(padding: const EdgeInsets.all(16), children: [
+      Panel([
+        TitleText(u.displayName),
+        Text(u.publicPlayerId),
+        Text(u.email),
+        FilledButton(
+            onPressed: () => context.push('/setup'),
+            child: const Text('Edit sport preferences'))
+      ]),
+      Remote(
+          '/players/${u.userId}',
+          (p) => Panel([
+                const TitleText('Player profile'),
+                Text(p['bio'] ?? ''),
+                Text("${p['sportsCsv']} · ${p['positionsCsv']}"),
+                Text((p['activeTeams'] as List).join(' · ')),
+                Text(p['stats'] == null
+                    ? 'Stats private'
+                    : "Verified appearances · ${p['stats']['appearances']}")
+              ])),
+      Remote(
+          '/courts/record',
+          (data) => Panel([
+                const TitleText('Court record'),
+                for (final r in rows(data))
+                  Text(
+                      "${r['name']} · ${r['wins']} wins / ${r['appearances']} · ${r['win_rate']}%")
+              ])),
+      for (final s in [
+        'Teams',
+        'Bookings',
+        'Matches',
+        'Rankings',
+        'Feed',
+        'Messages'
+      ])
+        ListTile(
+            title: Text(s),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () => context.push('/more/$s')),
+      OutlinedButton(
+          onPressed: () => ref.read(authProvider.notifier).logout(),
+          child: const Text('Sign out'))
+    ]);
+  }
+}
