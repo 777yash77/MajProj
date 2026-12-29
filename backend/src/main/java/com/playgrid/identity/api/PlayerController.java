@@ -62,12 +62,19 @@ public class PlayerController {
         this.clock = clock;
     }
 
+    public PageResponse<PublicPlayerDto> search(
+            UUID districtId, boolean recruitmentOnly, Boolean lookingForTeam, Boolean availableAsGuest,
+            String sport, String experienceBand, String q, int page, int size) {
+        return search(districtId, recruitmentOnly, lookingForTeam, availableAsGuest, true, sport, experienceBand, q, page, size);
+    }
+
     @GetMapping("/players")
     public PageResponse<PublicPlayerDto> search(
             @RequestParam(required = false) UUID districtId,
             @RequestParam(defaultValue = "false") boolean recruitmentOnly,
             @RequestParam(required = false) Boolean lookingForTeam,
             @RequestParam(required = false) Boolean availableAsGuest,
+            @RequestParam(defaultValue = "true") boolean includeBots,
             @RequestParam(required = false) String sport,
             @RequestParam(required = false) String experienceBand,
             @RequestParam(required = false) String q,
@@ -82,6 +89,7 @@ public class PlayerController {
         if (recruitmentOnly) { where.append(" AND p.recruitment_open=TRUE"); }
         if (Boolean.TRUE.equals(lookingForTeam)) { where.append(" AND p.looking_for_team=TRUE"); }
         if (Boolean.TRUE.equals(availableAsGuest)) { where.append(" AND p.available_as_guest=TRUE"); }
+        if (!includeBots) { where.append(" AND p.is_beta_bot=FALSE"); }
         if (sport != null && !sport.isBlank()) { where.append(" AND UPPER(p.sports_csv) LIKE ?"); params.add("%" + sport.trim().toUpperCase() + "%"); }
         if (experienceBand != null && !experienceBand.isBlank()) { where.append(" AND p.experience_band=?"); params.add(experienceBand.trim().toUpperCase()); }
         if (q != null && !q.isBlank()) {
@@ -98,7 +106,7 @@ public class PlayerController {
                        p.temp_availability, p.jersey_number, p.preferred_hand_foot, p.recruitment_open,
                        p.looking_for_team, p.available_as_guest, p.profile_visibility, p.allow_direct_chat,
                        p.show_stats_public, p.search_opt_in_area, p.profile_theme, p.accent_preset, p.profile_layout,
-                       p.featured_team_id, p.pinned_post_id,
+                       p.featured_team_id, p.pinned_post_id, p.is_beta_bot, p.account_origin,
                        s.appearances, s.guest_appearances, s.wins, s.draws, s.losses, s.win_rate_pct
                 """ + where.toString().replace("FROM player_profiles p JOIN users u ON u.id=p.user_id",
                 "FROM player_profiles p JOIN users u ON u.id=p.user_id LEFT JOIN verified_player_stats s ON s.user_id=u.id")
@@ -123,7 +131,8 @@ public class PlayerController {
                             showStats, r.getString("search_opt_in_area"),
                             r.getString("profile_theme"), r.getString("accent_preset"), r.getString("profile_layout"),
                             com.playgrid.shared.db.SqlUuid.get(r, "featured_team_id"),
-                            com.playgrid.shared.db.SqlUuid.get(r, "pinned_post_id"), stats, List.of());
+                            com.playgrid.shared.db.SqlUuid.get(r, "pinned_post_id"),
+                            r.getBoolean("is_beta_bot"), r.getString("account_origin"), stats, List.of());
                 }, params.toArray());
         long tot = total == null ? 0L : total;
         return new PageResponse<>(items, offset, limit, tot, (int) ((tot + limit - 1) / limit));
@@ -384,7 +393,7 @@ public class PlayerController {
                 p.isRecruitmentOpen(), p.isLookingForTeam(), p.isAvailableAsGuest(), p.getProfileVisibility(),
                 p.getSocialLinksJson(), p.getNotificationPrefsJson(), p.isAllowDirectChat(), p.isShowStatsPublic(),
                 p.getSearchOptInArea(), p.getProfileTheme(), p.getAccentPreset(), p.getProfileLayout(),
-                p.getFeaturedTeamId(), p.getPinnedPostId(), stats, teams
+                p.getFeaturedTeamId(), p.getPinnedPostId(), p.isBetaBot(), p.getAccountOrigin(), stats, teams
         );
     }
 
@@ -396,7 +405,7 @@ public class PlayerController {
             boolean recruitmentOpen, boolean lookingForTeam, boolean availableAsGuest, String profileVisibility,
             String socialLinksJson, String notificationPrefsJson, boolean allowDirectChat, boolean showStatsPublic,
             String searchOptInArea, String profileTheme, String accentPreset, String profileLayout,
-            UUID featuredTeamId, UUID pinnedPostId, PlayerStatsDto stats, List<String> activeTeams
+            UUID featuredTeamId, UUID pinnedPostId, boolean isBetaBot, String accountOrigin, PlayerStatsDto stats, List<String> activeTeams
     ) {}
     public record UpdateProfileRequest(
             String displayName, String username, String bio, UUID districtId, String sportsCsv, String positionsCsv,

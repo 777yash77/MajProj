@@ -105,13 +105,13 @@ public class TeamController {
     public TeamDetailDto get(@PathVariable UUID teamId) {
         Team t = teamService.requireTeam(teamId);
         var members = jdbc.query("""
-                SELECT m.*,u.display_name,u.public_player_id,pp.avatar_url FROM team_memberships m
+                SELECT m.*,u.display_name,u.public_player_id,pp.avatar_url,COALESCE(pp.is_beta_bot,FALSE) AS is_beta_bot FROM team_memberships m
                 JOIN users u ON u.id=m.user_id
                 LEFT JOIN player_profiles pp ON pp.user_id=m.user_id
                 WHERE m.team_id=? ORDER BY FIELD(m.role,'ADMIN','CO_ADMIN','CAPTAIN','MEMBER','GUEST'), m.joined_at
                 """, (r,i) -> new MemberDto(SqlUuid.get(r,"id"),SqlUuid.get(r,"user_id"),r.getString("public_player_id"),
                 r.getString("display_name"),r.getString("avatar_url"),r.getString("role"),r.getBoolean("is_permanent"),r.getString("status"),
-                r.getTimestamp("joined_at").toInstant().toString()),teamId);
+                r.getTimestamp("joined_at").toInstant().toString(), r.getBoolean("is_beta_bot")),teamId);
         var active = members.stream().filter(m -> "ACTIVE".equals(m.status())).toList();
         var history = members.stream().filter(m -> !"ACTIVE".equals(m.status())).toList();
         SubscriptionPlan plan = t.getClubId() != null
@@ -308,12 +308,13 @@ public class TeamController {
     }
 
     private MemberDto toMemberDto(TeamMembership m) {
-        var rows = jdbc.query("SELECT u.display_name, u.public_player_id, pp.avatar_url FROM users u LEFT JOIN player_profiles pp ON pp.user_id=u.id WHERE u.id = ?",
-                (r, i) -> new String[]{r.getString(1), r.getString(2), r.getString(3)}, m.getUserId());
-        String displayName = rows.isEmpty() ? "Unknown" : rows.get(0)[0];
-        String publicId = rows.isEmpty() ? "" : rows.get(0)[1];
-        String avatarUrl = rows.isEmpty() ? null : rows.get(0)[2];
-        return new MemberDto(m.getId(), m.getUserId(), publicId, displayName, avatarUrl, m.getRole(), m.isPermanent(), m.getStatus(), m.getJoinedAt().toString());
+        var rows = jdbc.query("SELECT u.display_name, u.public_player_id, pp.avatar_url, COALESCE(pp.is_beta_bot,FALSE) FROM users u LEFT JOIN player_profiles pp ON pp.user_id=u.id WHERE u.id = ?",
+                (r, i) -> new Object[]{r.getString(1), r.getString(2), r.getString(3), r.getBoolean(4)}, m.getUserId());
+        String displayName = rows.isEmpty() ? "Unknown" : (String) rows.get(0)[0];
+        String publicId = rows.isEmpty() ? "" : (String) rows.get(0)[1];
+        String avatarUrl = rows.isEmpty() ? null : (String) rows.get(0)[2];
+        boolean isBot = !rows.isEmpty() && Boolean.TRUE.equals(rows.get(0)[3]);
+        return new MemberDto(m.getId(), m.getUserId(), publicId, displayName, avatarUrl, m.getRole(), m.isPermanent(), m.getStatus(), m.getJoinedAt().toString(), isBot);
     }
 
     public record TeamStatsDto(int playedGames, int wins, int draws, int losses, int adminLosses, double winRatePct) {}
@@ -322,7 +323,7 @@ public class TeamController {
                                  String tagline, String homeGround, String jerseyColor, String visibility, int reliabilityScore,
                                  boolean recruitmentOpen, int eloRating,
                                  String status, int permanentMemberCount, TeamStatsDto stats, boolean canManage) {}
-    public record MemberDto(UUID id, UUID userId, String publicPlayerId, String displayName, String avatarUrl, String role, boolean permanent, String status, String joinedAt) {}
+    public record MemberDto(UUID id, UUID userId, String publicPlayerId, String displayName, String avatarUrl, String role, boolean permanent, String status, String joinedAt, boolean isBetaBot) {}
     public record TeamDetailDto(TeamSummaryDto team, List<MemberDto> activeMembers, List<MemberDto> historicalMembers,
                                 String planCode, int rosterCapacity, int rosterUsed) {}
     public record InvitationDto(UUID id, UUID teamId, UUID userId, String kind, String proposedRole, String message, String status, String expiresAt) {

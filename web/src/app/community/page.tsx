@@ -20,6 +20,7 @@ import Link from "next/link";
 type StoryData = Post & {
   cursor: string;
   authorKind: string;
+  isBetaBot?: boolean;
   liked: boolean;
   saved: boolean;
   following: boolean;
@@ -28,6 +29,7 @@ type StoryData = Post & {
 type Reply = {
   id: string;
   authorName: string;
+  isBetaBot?: boolean;
   parentId: string;
   body: string;
   createdAt: string;
@@ -38,7 +40,8 @@ export default function Community() {
     [sport, filter] = useState(""),
     [text, search] = useState(""),
     [q, query] = useState(""),
-    [author, view] = useState("");
+    [author, view] = useState(""),
+    [includeBots, setIncludeBots] = useState(true);
   const [version, bump] = useState(0),
     a = useAction(),
     [photoVersion, resetPhoto] = useState(0);
@@ -85,6 +88,8 @@ export default function Community() {
     sport +
     "&q=" +
     encodeURIComponent(q) +
+    "&includeBots=" +
+    includeBots +
     (author ? "&author=" + author : "") +
     (linked ? "&postId=" + linked : "");
   return (
@@ -133,6 +138,14 @@ export default function Community() {
                 </option>
               ))}
             </select>
+            <label className="row" style={{ fontSize: "0.84rem" }}>
+              <input
+                type="checkbox"
+                checked={includeBots}
+                onChange={(e) => setIncludeBots(e.target.checked)}
+              />
+              Show Beta Bot Users
+            </label>
             {tab === "FOR_YOU" && (
               <small>
                 Based on your sports, follows, likes, location preferences and
@@ -409,9 +422,12 @@ function Story({
         <div className="row">
           <span className="avatar">{p.authorName.slice(0, 2)}</span>
           <div>
-            <button onClick={() => view(p.authorUserId)}>
-              <strong>{p.authorName}</strong>
-            </button>
+            <div className="row" style={{ gap: 6 }}>
+              <button onClick={() => view(p.authorUserId)}>
+                <strong>{p.authorName}</strong>
+              </button>
+              {p.isBetaBot && <span className="rolePill">Beta Bot User</span>}
+            </div>
             <small>
               {p.authorKind !== "PLAYER" && label(p.authorKind) + " · "}
               {label(p.sportCode)} · {formatIst(p.createdAt)}
@@ -597,7 +613,9 @@ function Story({
                         "Earlier comment"}
                     </small>
                   )}
-                  <strong>{c.authorName}</strong> {c.body}{" "}
+                  <strong>{c.authorName}</strong>{" "}
+                  {c.isBetaBot && <span className="rolePill">Beta Bot User</span>}{" "}
+                  {c.body}{" "}
                   <button className="inline" onClick={() => reply(c)}>
                     Reply
                   </button>

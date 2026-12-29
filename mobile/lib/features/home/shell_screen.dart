@@ -256,6 +256,14 @@ class Profile extends ConsumerWidget {
           '/players/${u.userId}',
           (p) => Panel([
                 const TitleText('Player profile'),
+                if (p['isBetaBot'] == true)
+                  const Align(
+                    alignment: Alignment.centerLeft,
+                    child: Chip(
+                      label: Text('Beta Bot User', style: TextStyle(fontSize: 11)),
+                      visualDensity: VisualDensity.compact,
+                    ),
+                  ),
                 Text(p['bio'] ?? ''),
                 Text("${p['sportsCsv']} · ${p['positionsCsv']}"),
                 Text((p['activeTeams'] as List).join(' · ')),

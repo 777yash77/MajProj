@@ -48,6 +48,7 @@ type Member = {
   avatarUrl?: string;
   role: string;
   permanent: boolean;
+  isBetaBot?: boolean;
 };
 type Detail = {
   team: Team;
@@ -425,6 +426,7 @@ function Profile({ id, plans }: { id: string; plans: Plan[] }) {
                     <span className="row" style={{ gap: 10 }}>
                       <Crest name={m.displayName} src={m.avatarUrl} size={32} />
                       <strong>{m.displayName}</strong>
+                      {m.isBetaBot && <span className="rolePill">Beta Bot User</span>}
                     </span>
                     <span className="rolePill">{ROLE_LABEL[m.role] || m.role}</span>
                   </Link>

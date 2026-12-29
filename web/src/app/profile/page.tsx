@@ -45,6 +45,8 @@ type Player = {
   profileLayout?: string;
   featuredTeamId?: string | null;
   pinnedPostId?: string | null;
+  isBetaBot?: boolean;
+  accountOrigin?: string;
   activeTeams: string[];
   stats?: {
     appearances: number;
@@ -224,6 +226,7 @@ function PlayerView() {
                           {v.preferredHandFoot ? ` · ${v.preferredHandFoot}` : ""}
                         </small>
                         <div className="row" style={{ gap: 6, marginTop: 6 }}>
+                          {v.isBetaBot && <span className="rolePill">Beta Bot User</span>}
                           {v.lookingForTeam && <span className="rolePill">Looking for team</span>}
                           {v.availableAsGuest && <span className="rolePill">Available as guest</span>}
                           {v.tempAvailability && <Status value={v.tempAvailability} />}
