@@ -13,10 +13,10 @@ import org.springframework.web.bind.annotation.RestController;
 
 /**
  * Dev/test-only controller for deterministic 100-account Beta Community seeding, status, and safe cleanup.
- * Completely absent when SPRING_PROFILES_ACTIVE=prod (@Profile("!prod")).
+ * Completely absent when SPRING_PROFILES_ACTIVE=prod (@Profile("(dev | test) & !prod")).
  */
 @RestController
-@Profile("!prod")
+@Profile("(dev | test) & !prod")
 @RequestMapping("/api/v1/dev/beta-community")
 public class BetaCommunityController {
     private final BetaCommunitySeederService seeder;
@@ -28,7 +28,7 @@ public class BetaCommunityController {
     }
 
     private void requireAdmin() {
-        if (!CurrentUser.require().isModeratorOrAdmin()) {
+        if (!CurrentUser.require().isAdmin()) {
             throw ApiException.forbidden("ADMIN_REQUIRED", "Only an administrator can manage beta community seeding.");
         }
     }

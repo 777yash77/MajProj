@@ -821,6 +821,19 @@ class PlayGridIntegrationTest {
                         null, null, null, null, null, null, null, null, null, null,
                         null, null, null, null, null, null, null))));
 
+        jdbc.update("UPDATE player_profiles SET profile_visibility='PRIVATE', notification_prefs_json='{}', avatar_jpeg=?, cover_jpeg=? WHERE user_id=?",new byte[]{1},new byte[]{2},outsider);
+        runAs(opp,Set.of("PLAYER"),()->{
+            assertThrows(ApiException.class,()->playerApi.getProfile(outsider));
+            assertThrows(ApiException.class,()->playerApi.overview(outsider));
+            assertThrows(ApiException.class,()->playerApi.getPhoto(outsider));
+            assertThrows(ApiException.class,()->playerApi.getCover(outsider));
+        });
+        runAs(outsider,Set.of("PLAYER"),()->assertNotNull(playerApi.getPhoto(outsider).getBody()));
+        jdbc.update("UPDATE player_profiles SET profile_visibility='PLAYERS_ONLY' WHERE user_id=?",outsider);
+        assertThrows(ApiException.class,()->playerApi.getProfile(outsider));
+        runAs(opp,Set.of("PLAYER"),()->assertNull(playerApi.getProfile(outsider).notificationPrefsJson()));
+        jdbc.update("UPDATE player_profiles SET profile_visibility='PUBLIC' WHERE user_id=?",outsider);
+
         // 2. Series BOLA guard: outsider cannot see other teams' series
         runAs(outsider, Set.of("PLAYER"), () -> assertTrue(seriesController.listMine().isEmpty()));
 

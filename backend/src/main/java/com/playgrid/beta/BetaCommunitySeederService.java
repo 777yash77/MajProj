@@ -23,7 +23,7 @@ import org.springframework.transaction.annotation.Transactional;
  * Disabled in prod profile.
  */
 @Service
-@Profile("!prod")
+@Profile("(dev | test) & !prod")
 public class BetaCommunitySeederService {
     private static final Logger log = LoggerFactory.getLogger(BetaCommunitySeederService.class);
     public static final String DEFAULT_BATCH = "beta-tn-v1";

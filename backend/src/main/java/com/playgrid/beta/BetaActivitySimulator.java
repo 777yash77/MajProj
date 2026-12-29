@@ -19,7 +19,7 @@ import org.springframework.stereotype.Service;
  * zero Elo mutations, hard per-tick cap, and immediate stop control.
  */
 @Service
-@Profile("!prod")
+@Profile("(dev | test) & !prod")
 public class BetaActivitySimulator {
     private final JdbcTemplate jdbc;
     private final Clock clock;

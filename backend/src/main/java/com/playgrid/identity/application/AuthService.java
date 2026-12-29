@@ -105,7 +105,7 @@ public class AuthService {
         String email = normalizeEmail(emailRaw);
         UserAccount user = userRepo.findByEmail(email)
                 .orElseThrow(() -> ApiException.unauthorized("INVALID_CREDENTIALS", "Invalid email or password"));
-        if (!user.isEnabled() || !passwordEncoder.matches(password, user.getPasswordHash())) {
+        if (!user.isEnabled() || profileRepo.findById(user.getId()).map(PlayerProfile::isBetaBot).orElse(false) || !passwordEncoder.matches(password, user.getPasswordHash())) {
             throw ApiException.unauthorized("INVALID_CREDENTIALS", "Invalid email or password");
         }
         Set<String> roles = loadRoles(user.getId());
@@ -134,7 +134,7 @@ public class AuthService {
         }
         UserAccount user = userRepo.findById(existing.getUserId())
                 .orElseThrow(() -> ApiException.unauthorized("INVALID_REFRESH_TOKEN", "User no longer exists"));
-        if (!user.isEnabled()) {
+        if (!user.isEnabled() || profileRepo.findById(user.getId()).map(PlayerProfile::isBetaBot).orElse(false)) {
             refreshRepo.revokeFamily(existing.getFamilyId(), now);
             throw ApiException.forbidden("ACCOUNT_SUSPENDED", "Account is disabled");
         }

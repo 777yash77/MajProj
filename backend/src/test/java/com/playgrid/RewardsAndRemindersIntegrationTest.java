@@ -59,6 +59,32 @@ class RewardsAndRemindersIntegrationTest {
                     experience_band=VALUES(experience_band), availability_note=VALUES(availability_note),
                     privacy_reviewed_at=VALUES(privacy_reviewed_at)
                 """, uid, uname, dist);
+        // Media metadata alone must never qualify as an upload.
+        jdbc.update("UPDATE player_profiles SET avatar_jpeg=?, cover_jpeg=? WHERE user_id=?",
+                new byte[]{1},new byte[]{2},uid);
+    }
+
+    @Test
+    void concurrentProfileEvaluationsRequireStoredPhotosAndGrantBioOnce() throws Exception {
+        UUID user = createUser("race",false);
+        jdbc.update("UPDATE player_profiles SET avatar_url='/unverified', cover_url='/unverified', bio='too short' WHERE user_id=?",user);
+        rewards.evaluateProfileCompletion(user,true);
+        assertEquals(0,jdbc.queryForObject("SELECT COUNT(*) FROM user_reward_claims WHERE user_id=? AND reward_code IN ('PROFILE_BIO','PROFILE_COVER','PROFILE_AVATAR')",Integer.class,user));
+        jdbc.update("UPDATE player_profiles SET bio='Available for evening cricket' WHERE user_id=?",user);
+        var start = new CountDownLatch(1);
+        var pool = Executors.newFixedThreadPool(4);
+        try {
+            var tasks = new java.util.ArrayList<java.util.concurrent.Future<?>>();
+            for (int i=0;i<4;i++) tasks.add(pool.submit(() -> {
+                start.await();
+                return rewards.evaluateProfileCompletion(user,true);
+            }));
+            start.countDown();
+            for (var task : tasks) task.get(20,java.util.concurrent.TimeUnit.SECONDS);
+        } finally {
+            pool.shutdownNow();
+        }
+        assertEquals(1,jdbc.queryForObject("SELECT COUNT(*) FROM reward_transactions WHERE idempotency_key=?",Integer.class,"profile:"+user+":PROFILE_BIO"));
     }
 
     @Test
