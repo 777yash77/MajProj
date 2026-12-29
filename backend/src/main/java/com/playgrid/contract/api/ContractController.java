@@ -60,8 +60,9 @@ public class ContractController {
     private final NotificationService notifications;
     private final AuditService audit;
     private final Clock clock;
+    private final com.playgrid.match.application.FixtureSchedule schedule;
 
-    public ContractController(JdbcTemplate jdbc, TeamService teamService, BookingService bookingService,
+    public ContractController(com.playgrid.match.application.FixtureSchedule schedule, JdbcTemplate jdbc, TeamService teamService, BookingService bookingService,
                               SportFormatRepository formatRepo, NotificationService notifications,
                               AuditService audit, Clock clock) {
         this.jdbc = jdbc;
@@ -71,6 +72,7 @@ public class ContractController {
         this.notifications = notifications;
         this.audit = audit;
         this.clock = clock;
+        this.schedule = schedule;
     }
 
     @GetMapping
@@ -115,6 +117,7 @@ public class ContractController {
         } else if (status == null || status.isBlank()) {
             sql.append(" AND c.status IN ('OPEN','NEGOTIATING','AWAITING_ACCEPTANCE','CONFIRMED','ACTIVE')");
         }
+        if (!mineOnly) sql.append(" AND c.status<>'DRAFT' AND (c.status NOT IN ('OPEN','NEGOTIATING','AWAITING_ACCEPTANCE','AWAITING_VENUE_CONFIRMATION') OR c.expires_at IS NULL OR c.expires_at>UTC_TIMESTAMP(6))");
         if (status != null && !status.isBlank()) {
             sql.append(" AND c.status = ?");
             params.add(status.trim().toUpperCase());
@@ -174,8 +177,11 @@ public class ContractController {
         UUID orgTeamId = nullableUuid(c.get("organizerTeamId"));
         UUID oppUserId = nullableUuid(c.get("opponentUserId"));
         UUID oppTeamId = nullableUuid(c.get("opponentTeamId"));
-        boolean isOrg = viewer != null && (viewer.equals(orgUserId) || (orgTeamId != null && teamService.isOfficialRepresentative(orgTeamId, viewer)));
-        boolean isOpp = viewer != null && (viewer.equals(oppUserId) || (oppTeamId != null && teamService.isOfficialRepresentative(oppTeamId, viewer)));
+        boolean isOrg = viewer != null && represents(viewer,orgUserId,orgTeamId);
+        boolean isOpp = viewer != null && represents(viewer,oppUserId,oppTeamId);
+        if ("DRAFT".equals(c.get("status")) && !isOrg)
+            throw ApiException.notFound("CONTRACT_NOT_FOUND","Contract not available.");
+        boolean party=isOrg || isOpp || CurrentUser.getOptional().map(u->u.isModeratorOrAdmin()).orElse(false);
         int currentVersion = (Integer) c.get("currentVersion");
 
         var versions = jdbc.query("""
@@ -266,11 +272,11 @@ public class ContractController {
         String mySide = isOrg ? "ORGANIZER" : (isOpp ? "OPPONENT" : "VIEWER");
         return Map.<String, Object>ofEntries(
                 Map.entry("contract", c),
-                Map.entry("versions", versions),
-                Map.entry("acceptances", acceptances),
+                Map.entry("versions", party ? versions : List.of()),
+                Map.entry("acceptances", party ? acceptances : List.of()),
                 Map.entry("applications", applications),
                 Map.entry("fixtures", fixtures),
-                Map.entry("noShowRecords", noShows),
+                Map.entry("noShowRecords", party ? noShows : List.of()),
                 Map.entry("mySide", mySide),
                 Map.entry("organizerAccepted", orgAccepted),
                 Map.entry("opponentAccepted", oppAccepted),
@@ -305,7 +311,12 @@ public class ContractController {
         if (fmt.isTeamBased() && !"INDIVIDUAL_SPORT".equals(type) && organizerTeamId == null) {
             throw ApiException.badRequest("TEAM_REQUIRED", "Select your team to publish a team-sport contract.");
         }
+        if (fmt.isTeamBased() && (req.playersPerSide()==null || organizerTeamId==null)
+                || !fmt.isTeamBased() && (organizerTeamId!=null || playersPerSide!=fmt.getTeamSize()))
+            throw ApiException.badRequest("INVALID_SIDES","Specify a team size or the correct court format.");
         if (organizerTeamId != null) {
+            if (!fmt.getId().equals(teamService.requireTeam(organizerTeamId).getSportFormatId()))
+                throw ApiException.badRequest("SPORT_MISMATCH","Choose a team for this sport.");
             teamService.requireOfficialRepresentative(teamService.requireTeam(organizerTeamId), me.userId());
         }
 
@@ -321,9 +332,13 @@ public class ContractController {
             if (!"CONFIRMED".equals(booking.getBookingStatus())) {
                 throw ApiException.conflict("BOOKING_NOT_CONFIRMED", "Only a confirmed venue booking can back a venue-first contract.");
             }
+            schedule.validateBooking(booking.getId(),fmt.getId(),2*(playersPerSide+subs));
+            if (booking.getTeamId()!=null && !booking.getTeamId().equals(organizerTeamId))
+                throw ApiException.forbidden("BOOKING_TEAM","Choose your team's own booking.");
+            duration=Math.toIntExact(java.time.Duration.between(booking.getStartAt(),booking.getEndAt()).toMinutes());
             venueId = booking.getVenueId();
             venueConfirmed = true;
-            if (totalPaise == 0L) totalPaise = booking.getQuotedTotalPaise();
+            if (matchCount==1 || totalPaise == 0L) totalPaise = booking.getQuotedTotalPaise();
         }
         long[] shares = computeShares(totalPaise, splitMode, req.organizerSharePaise(), req.opponentSharePaise());
         if (shares[0] + shares[1] > totalPaise && totalPaise > 0) {
@@ -375,6 +390,9 @@ public class ContractController {
                 status, java.sql.Timestamp.from(expiresAt), java.sql.Timestamp.from(now), java.sql.Timestamp.from(now));
 
         String termsSnapshot = JsonUtils.toJson(Map.ofEntries(
+                Map.entry("bookingId", Objects.toString(req.bookingId(),"")),
+                Map.entry("venueId", Objects.toString(venueId,"")),
+                Map.entry("rules", Objects.toString(req.rulesText(),"")),
                 Map.entry("title", req.title().trim()),
                 Map.entry("contractType", type),
                 Map.entry("intent", intent),
@@ -401,6 +419,7 @@ public class ContractController {
                     """, UUID.randomUUID(), id, idx + 1, venueId, perMatch.get(idx),
                     idx == 0 && venueConfirmed ? "Linked to confirmed booking" : "Schedule to be finalized mutually");
         }
+        if (venueConfirmed) assignSlot(id,req.bookingId());
         audit.record(me.userId(), "CONTRACT_CREATED", "CONTRACT", id, venueId, organizerTeamId,
                 Map.of("ref", ref, "type", type, "matchCount", matchCount));
         return ResponseEntity.status(HttpStatus.CREATED).body(detail(id));
@@ -432,10 +451,12 @@ public class ContractController {
             throw ApiException.badRequest("SELF_APPLICATION", "You cannot apply to your own contract.");
         }
         UUID applicantTeamId = req != null ? req.applicantTeamId() : null;
-        if (c.orgTeamId != null && applicantTeamId == null && !"INDIVIDUAL_SPORT".equals(c.contractType)) {
+        if (c.orgTeamId != null && applicantTeamId == null) {
             throw ApiException.badRequest("TEAM_REQUIRED", "Select your team to apply to this team contract.");
         }
         if (applicantTeamId != null) {
+            if (c.orgTeamId==null || !c.format.equals(teamService.requireTeam(applicantTeamId).getSportFormatId()))
+                throw ApiException.badRequest("SPORT_MISMATCH","Both teams must play the contract sport.");
             if (applicantTeamId.equals(c.orgTeamId)) {
                 throw ApiException.badRequest("SELF_APPLICATION", "Your team cannot apply to its own contract.");
             }
@@ -529,6 +550,8 @@ public class ContractController {
         if (Set.of("CANCELLED", "EXPIRED", "COMPLETED").contains(c.status)) {
             throw ApiException.conflict("CONTRACT_CLOSED", "Closed contracts cannot be revised.");
         }
+        if (Set.of("CONFIRMED","ACTIVE","DISPUTED").contains(c.status))
+            throw ApiException.conflict("TERMS_LOCKED","An active or disputed match cannot be rewritten.");
         int nextVer = c.currentVersion + 1;
         Instant now = clock.instant();
         long newTotal = req.estimatedTotalPaise() != null ? Math.max(0L, req.estimatedTotalPaise()) : c.totalPaise;
@@ -537,6 +560,13 @@ public class ContractController {
         long[] shares = computeShares(newTotal, newSplit, req.organizerSharePaise(), req.opponentSharePaise());
         int newMatchCount = req.matchCount() != null ? Math.max(1, Math.min(12, req.matchCount())) : c.matchCount;
         int newPlayers = req.playersPerSide() != null ? Math.max(1, Math.min(30, req.playersPerSide())) : c.playersPerSide;
+        if (newMatchCount!=c.matchCount || newPlayers<(c.orgTeamId==null ? 1 : 2)
+                || c.orgTeamId==null && newPlayers!=c.playersPerSide)
+            throw ApiException.badRequest("SCHEDULE_CHANGE","Keep the existing fixture count and a valid side size.");
+        if (c.venueConfirmed && c.matchCount==1 && newTotal!=c.totalPaise)
+            throw ApiException.conflict("BOOKED_PRICE","The booking sets the total cost.");
+        var costs=MoneyUtils.splitEqualPaise(newTotal,newMatchCount);
+        for(int i=0;i<costs.size();i++) jdbc.update("UPDATE contract_fixtures SET cost_paise=? WHERE contract_id=? AND sequence_no=?",costs.get(i),id,i+1);
         String newTime = req.preferredTimeLabel() != null ? blankToNull(req.preferredTimeLabel()) : c.preferredTimeLabel;
         String newRules = req.rulesText() != null ? blankToNull(req.rulesText()) : c.rulesText;
 
@@ -589,9 +619,14 @@ public class ContractController {
             throw ApiException.conflict("CONTRACT_EXPIRED", "This contract has expired and cannot be accepted.");
         }
         Instant now = clock.instant();
+        if (!"AWAITING_ACCEPTANCE".equals(c.status))
+            throw ApiException.conflict("ACCEPTANCE_CLOSED","This version is no longer awaiting acceptance.");
+        if (!jdbc.queryForList("SELECT id FROM contract_acceptances WHERE contract_id=? AND version_number=? AND (side=? OR actor_user_id=?)",
+                id,c.currentVersion,side,me.userId()).isEmpty())
+            throw ApiException.conflict("ALREADY_ACCEPTED","Each side must accept once through independent representatives.");
         UUID teamId = "ORGANIZER".equals(side) ? c.orgTeamId : c.oppTeamId;
         jdbc.update("""
-                INSERT IGNORE INTO contract_acceptances (id, contract_id, version_number, side, actor_user_id, team_id, accepted_at)
+                INSERT INTO contract_acceptances (id, contract_id, version_number, side, actor_user_id, team_id, accepted_at)
                 VALUES (?, ?, ?, ?, ?, ?, ?)
                 """, UUID.randomUUID(), id, c.currentVersion, side, me.userId(), teamId, java.sql.Timestamp.from(now));
         Integer both = jdbc.queryForObject("""
@@ -601,6 +636,7 @@ public class ContractController {
             String next = (c.venueConfirmed || "OPPONENT_FIRST".equals(c.contractType) && c.venueId == null)
                     ? ("OPPONENT_FIRST".equals(c.contractType) && !c.venueConfirmed ? "AWAITING_VENUE_CONFIRMATION" : "CONFIRMED")
                     : "AWAITING_VENUE_CONFIRMATION";
+            if ("CONFIRMED".equals(next) && c.orgTeamId!=null) schedule.linkFirst(id,c.orgTeamId,c.oppTeamId);
             jdbc.update("UPDATE open_contracts SET status=?, updated_at=? WHERE id=?", next, java.sql.Timestamp.from(now), id);
             notifications.createAndDispatch(c.orgUserId, "CONTRACT", "INFO", "Contract mutually accepted",
                     "Both sides accepted version " + c.currentVersion + ".", "/contracts?id=" + id, null, "CONTRACT", id, false, now, null);
@@ -617,23 +653,48 @@ public class ContractController {
     public Map<String, Object> confirmVenue(@PathVariable UUID id, @Valid @RequestBody ConfirmVenueRequest req) {
         var me = CurrentUser.require();
         var c = lockContract(id);
-        requireParty(c, me.userId());
+        String side=requireParty(c,me.userId());
+        if (!Set.of("OPEN","NEGOTIATING","AWAITING_ACCEPTANCE","AWAITING_VENUE_CONFIRMATION").contains(c.status))
+            throw ApiException.conflict("TERMS_LOCKED","This contract cannot change venue.");
+        if (req.bookingId().equals(c.booking)) return detail(id);
         var b = bookingService.requireBooking(req.bookingId());
-        if (!"CONFIRMED".equals(b.getBookingStatus())) {
-            throw ApiException.conflict("BOOKING_NOT_CONFIRMED", "Select a confirmed venue booking.");
-        }
-        if (!b.getBookedByUserId().equals(me.userId())
-                && (c.orgTeamId == null || !teamService.isOfficialRepresentative(c.orgTeamId, b.getBookedByUserId()))
-                && (c.oppTeamId == null || !teamService.isOfficialRepresentative(c.oppTeamId, b.getBookedByUserId()))) {
-            throw ApiException.forbidden("BOOKING_NOT_OWNED", "Booking must belong to one of the contract participants.");
-        }
-        Instant now = clock.instant();
-        String next = Set.of("ACCEPTED", "AWAITING_VENUE_CONFIRMATION").contains(c.status) ? "CONFIRMED" : c.status;
-        jdbc.update("UPDATE open_contracts SET venue_id=?, booking_id=?, venue_confirmed=TRUE, status=?, updated_at=? WHERE id=?",
-                b.getVenueId(), b.getId(), next, java.sql.Timestamp.from(now), id);
-        jdbc.update("UPDATE contract_fixtures SET venue_id=?, scheduled_start_at=?, scheduled_end_at=?, status='SCHEDULED' WHERE contract_id=? AND sequence_no=1",
-                b.getVenueId(), java.sql.Timestamp.from(b.getStartAt()), java.sql.Timestamp.from(b.getEndAt()), id);
+        UUID party="ORGANIZER".equals(side)?c.orgTeamId:c.oppTeamId;
+        if (!b.getBookedByUserId().equals(me.userId()) || (b.getTeamId()!=null && !b.getTeamId().equals(party)))
+            throw ApiException.forbidden("BOOKING_NOT_OWNED","Attach a booking you made for your side.");
+        schedule.validateBooking(b.getId(),c.format,2*(c.playersPerSide+c.subs));
+        int version=c.currentVersion+1;
+        long total=c.matchCount==1?b.getQuotedTotalPaise():c.totalPaise;
+        long[] shares = "CUSTOM".equals(c.splitMode) ? jdbc.queryForObject(
+                "SELECT organizer_share_paise,opponent_share_paise FROM open_contracts WHERE id=?",
+                (r,i)->computeShares(total,"CUSTOM",r.getLong(1),r.getLong(2)),id)
+                : computeShares(total,c.splitMode,null,null);
+        jdbc.update("""
+                UPDATE open_contracts SET venue_id=?,booking_id=?,venue_confirmed=TRUE,current_version=?,
+                    duration_min=?,estimated_total_paise=?,organizer_share_paise=?,opponent_share_paise=?,
+                    status=IF(opponent_user_id IS NULL,'OPEN','AWAITING_ACCEPTANCE'),updated_at=UTC_TIMESTAMP(6)
+                WHERE id=?
+                """,b.getVenueId(),b.getId(),version,java.time.Duration.between(b.getStartAt(),b.getEndAt()).toMinutes(),
+                total,shares[0],shares[1],id);
+        assignSlot(id,b.getId());
+        String snapshot=JsonUtils.toJson(Map.of("bookingId",b.getId(),"venueId",b.getVenueId(),
+                "start",b.getStartAt().toString(),"end",b.getEndAt().toString(),"totalPaise",total,
+                "organizerSharePaise",shares[0],"opponentSharePaise",shares[1],"previousVersion",c.currentVersion));
+        jdbc.update("""
+                INSERT INTO contract_versions (id,contract_id,version_number,terms_json,change_note,proposed_by_user_id,created_at)
+                VALUES(?,?,?,?,?,?,UTC_TIMESTAMP(6))
+                """,UUID.randomUUID(),id,version,snapshot,"Booking and slot updated",me.userId());
+        audit.record(me.userId(),"CONTRACT_VENUE","CONTRACT",id,b.getVenueId(),party,Map.of("version",version));
         return detail(id);
+    }
+
+    private void assignSlot(UUID id,UUID booking) {
+        if (jdbc.update("""
+                UPDATE contract_fixtures cf JOIN bookings b ON b.id=?
+                SET cf.venue_id=b.venue_id,cf.scheduled_start_at=b.start_at,cf.scheduled_end_at=b.end_at,
+                    cf.status='SCHEDULED',cf.notes='Confirmed booking',cf.cost_paise=b.quoted_total_paise
+                WHERE cf.contract_id=? AND cf.sequence_no=1 AND cf.status IN ('PENDING','SCHEDULED')
+                """,booking,id)!=1)
+            throw ApiException.conflict("FIXTURE_CLOSED","First fixture is already closed.");
     }
 
     /** Independent fixture update: cancelling one fixture never cancels the entire multi-match contract. */
@@ -645,6 +706,9 @@ public class ContractController {
         var c = lockContract(id);
         requireParty(c, me.userId());
         String next = req.status().trim().toUpperCase();
+        if ("COMPLETED".equals(next) || Set.of("COMPLETED","CANCELLED","DISPUTED").contains(c.status)
+                || !jdbc.queryForList("SELECT id FROM contract_fixtures WHERE id=? AND fixture_id IS NOT NULL",cfId).isEmpty())
+            throw ApiException.conflict("MATCH_CENTRE_REQUIRED","Use Match Centre for linked games. Only verified results complete matches.");
         if (!ALLOWED_FIXTURE_STATUSES.contains(next)) {
             throw ApiException.badRequest("INVALID_FIXTURE_STATUS", "Choose SCHEDULED, COMPLETED, CANCELLED, or DISPUTED.");
         }
@@ -751,6 +815,9 @@ public class ContractController {
         if (Set.of("COMPLETED", "CANCELLED").contains(c.status)) {
             throw ApiException.conflict("ALREADY_CLOSED", "Contract is already closed.");
         }
+        if (Set.of("DISPUTED","ACTIVE","CONFIRMED").contains(c.status)
+                && !jdbc.queryForList("SELECT id FROM contract_fixtures WHERE contract_id=? AND fixture_id IS NOT NULL AND status NOT IN ('CANCELLED','COMPLETED')",id).isEmpty())
+            throw ApiException.conflict("MATCH_CENTRE_REQUIRED","Review the linked match in Match Centre.");
         Instant now = clock.instant();
         jdbc.update("UPDATE open_contracts SET status='CANCELLED', updated_at=? WHERE id=?", java.sql.Timestamp.from(now), id);
         jdbc.update("UPDATE contract_applications SET status='SUPERSEDED', updated_at=? WHERE contract_id=? AND status IN ('PENDING','NEGOTIATING')",
@@ -763,7 +830,7 @@ public class ContractController {
                 SELECT id, organizer_user_id, organizer_team_id, opponent_user_id, opponent_team_id,
                        contract_type, status, current_version, match_count, players_per_side,
                        estimated_total_paise, split_mode, preferred_time_label, rules_text,
-                       venue_id, venue_confirmed, no_show_policy_enabled, expires_at
+                       venue_id, venue_confirmed, no_show_policy_enabled, expires_at,sport_format_id,booking_id,substitutes_per_side
                 FROM open_contracts WHERE id=? FOR UPDATE
                 """, (r, i) -> new LockedContract(
                     SqlUuid.get(r, "id"), SqlUuid.get(r, "organizer_user_id"), SqlUuid.get(r, "organizer_team_id"),
@@ -772,19 +839,38 @@ public class ContractController {
                     r.getInt("match_count"), r.getInt("players_per_side"), r.getLong("estimated_total_paise"),
                     r.getString("split_mode"), r.getString("preferred_time_label"), r.getString("rules_text"),
                     SqlUuid.get(r, "venue_id"), r.getBoolean("venue_confirmed"), r.getBoolean("no_show_policy_enabled"),
-                    r.getTimestamp("expires_at") == null ? null : r.getTimestamp("expires_at").toInstant()), id);
+                    r.getTimestamp("expires_at") == null ? null : r.getTimestamp("expires_at").toInstant(),
+                    SqlUuid.get(r,"sport_format_id"),SqlUuid.get(r,"booking_id"),r.getInt("substitutes_per_side")), id);
         if (rows.isEmpty()) throw ApiException.notFound("CONTRACT_NOT_FOUND", "Contract not found.");
-        return rows.get(0);
+        var locked=rows.get(0);
+        if (Set.of("DRAFT","OPEN","NEGOTIATING","AWAITING_ACCEPTANCE","AWAITING_VENUE_CONFIRMATION","EXPIRED").contains(locked.status)
+                && locked.expiresAt!=null && !locked.expiresAt.isAfter(clock.instant()))
+            throw ApiException.conflict("CONTRACT_EXPIRED","The offer deadline has passed.");
+        return locked;
+    }
+
+    @org.springframework.scheduling.annotation.Scheduled(fixedDelay=60000)
+    @Transactional
+    public void expireOffers() {
+        jdbc.update("""
+                UPDATE open_contracts SET status='EXPIRED',updated_at=UTC_TIMESTAMP(6)
+                WHERE status IN ('DRAFT','OPEN','NEGOTIATING','AWAITING_ACCEPTANCE','AWAITING_VENUE_CONFIRMATION')
+                AND expires_at<=? LIMIT 200
+                """,java.sql.Timestamp.from(clock.instant()));
+    }
+
+    private boolean represents(UUID actor, UUID original, UUID team) {
+        return team==null ? actor.equals(original) : teamService.isOfficialRepresentative(team,actor);
     }
 
     private void requireOrganizer(LockedContract c, UUID userId) {
-        boolean ok = userId.equals(c.orgUserId) || (c.orgTeamId != null && teamService.isOfficialRepresentative(c.orgTeamId, userId));
+        boolean ok = represents(userId,c.orgUserId,c.orgTeamId);
         if (!ok) throw ApiException.forbidden("ORGANIZER_REQUIRED", "Only the contract organizer can perform this action.");
     }
 
     private String requireParty(LockedContract c, UUID userId) {
-        if (userId.equals(c.orgUserId) || (c.orgTeamId != null && teamService.isOfficialRepresentative(c.orgTeamId, userId))) return "ORGANIZER";
-        if (userId.equals(c.oppUserId) || (c.oppTeamId != null && teamService.isOfficialRepresentative(c.oppTeamId, userId))) return "OPPONENT";
+        if (represents(userId,c.orgUserId,c.orgTeamId)) return "ORGANIZER";
+        if (represents(userId,c.oppUserId,c.oppTeamId)) return "OPPONENT";
         throw ApiException.forbidden("CONTRACT_ACCESS_DENIED", "Only authorized contract participants can perform this action.");
     }
 
@@ -795,6 +881,8 @@ public class ContractController {
             case "CUSTOM" -> {
                 long o = orgCustom == null ? total / 2 : Math.max(0L, orgCustom);
                 long p = oppCustom == null ? Math.max(0L, total - o) : Math.max(0L, oppCustom);
+                if (o>total || p!=total-o || orgCustom!=null && orgCustom<0 || oppCustom!=null && oppCustom<0)
+                    throw ApiException.badRequest("INVALID_SPLIT","Contributions must add up to the agreed total.");
                 yield new long[]{o, p};
             }
             default -> {
@@ -891,12 +979,12 @@ public class ContractController {
                                   String contractType, String status, int currentVersion, int matchCount,
                                   int playersPerSide, long totalPaise, String splitMode,
                                   String preferredTimeLabel, String rulesText, UUID venueId,
-                                  boolean venueConfirmed, boolean noShowPolicyEnabled, Instant expiresAt) {}
+                                  boolean venueConfirmed, boolean noShowPolicyEnabled, Instant expiresAt,UUID format,UUID booking,int subs) {}
 
     public record CreateContractRequest(
             @NotNull UUID sportFormatId, UUID organizerTeamId, @NotBlank String contractType, String intent,
             @NotBlank String title, String summary, Integer matchCount, Integer playersPerSide,
-            Integer substitutesPerSide, Integer durationMin, String scoringFormat, String rulesText,
+            Integer substitutesPerSide, Integer durationMin, String scoringFormat, @jakarta.validation.constraints.Size(max=1000) String rulesText,
             String equipmentNotes, UUID districtId, String areaLabel, UUID venueId, UUID bookingId,
             String scheduleMode, String startDate, String endDate, String preferredTimeLabel,
             String recurrenceRule, long estimatedTotalPaise, String splitMode, Long organizerSharePaise,

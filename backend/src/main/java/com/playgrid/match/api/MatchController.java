@@ -45,8 +45,9 @@ public class MatchController {
     private final com.playgrid.rewards.application.RewardService rewards;
     private final AuditService audit;
     private final Clock clock;
+    private final com.playgrid.match.application.FixtureSchedule schedule;
 
-    public MatchController(JdbcTemplate jdbc, TeamService teamService, VenueAccessService venueAccess,
+    public MatchController(com.playgrid.match.application.FixtureSchedule schedule, JdbcTemplate jdbc, TeamService teamService, VenueAccessService venueAccess,
                            SportFormatRepository formatRepo, RankingService rankingService,
                            com.playgrid.rewards.application.RewardService rewards,
                            AuditService audit, Clock clock, ParticipationService participation) {
@@ -59,6 +60,7 @@ public class MatchController {
         this.rewards = rewards;
         this.audit = audit;
         this.clock = clock;
+        this.schedule = schedule;
     }
 
     @GetMapping
@@ -210,6 +212,8 @@ public class MatchController {
         ScoreValidator.validate(format, req.homeScore(), req.awayScore());
 
         Instant now = clock.instant();
+        if (!jdbc.queryForList("SELECT id FROM score_submissions WHERE fixture_id=? AND team_id<>? AND submitted_by_user_id=?",fixtureId,req.teamId(),me.userId()).isEmpty())
+            throw ApiException.forbidden("INDEPENDENT_SCORE","Two distinct representatives must confirm this result.");
         String ballot = participation.ballot(fixtureId,req.playedUserIds());
         var existing = jdbc.queryForList("""
                 SELECT home_score,away_score,score_detail_json FROM score_submissions WHERE fixture_id=? AND team_id=?
@@ -227,8 +231,6 @@ public class MatchController {
             participation.changed(fixtureId);
             return Map.of("status","DISPUTED","participantDispute",participation.disagree(fixtureId));
         }
-        if (!jdbc.queryForList("SELECT id FROM score_submissions WHERE fixture_id=? AND submitted_by_user_id=?",fixtureId,me.userId()).isEmpty())
-            throw ApiException.forbidden("INDEPENDENT_SCORE","Two distinct representatives must confirm this result.");
         jdbc.update("""
                 INSERT INTO score_submissions (id,fixture_id,team_id,submitted_by_user_id,home_score,away_score,
                     score_detail_json,evidence_note,submitted_at) VALUES (?,?,?,?,?,?,?,?,?)
@@ -250,6 +252,7 @@ public class MatchController {
         if (!match || rosterMismatch) {
             jdbc.update("UPDATE fixtures SET status = 'DISPUTED', updated_at = ? WHERE id = ?",
                     java.sql.Timestamp.from(now), fixtureId);
+            schedule.sync(fixtureId,"DISPUTED");
             Integer openDisputes = jdbc.queryForObject(
                     "SELECT COUNT(*) FROM result_disputes WHERE fixture_id = ? AND status = 'OPEN'",
                     Integer.class, fixtureId);
@@ -296,6 +299,7 @@ public class MatchController {
                 homeScore, awayScore, winner, isDraw, nextRev, actorId, java.sql.Timestamp.from(now), java.sql.Timestamp.from(now), f.id());
         jdbc.update("INSERT INTO result_revisions (id, fixture_id, revision_number, home_score, away_score, reason, actor_user_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
                 UUID.randomUUID(), f.id(), nextRev, homeScore, awayScore, reason, actorId, java.sql.Timestamp.from(now));
+        schedule.sync(f.id(),"VERIFIED");
         // Rebuild rankings deterministically using a monotonic replay version (avoids cross-fixture hash collisions)
         Integer maxReplay = jdbc.queryForObject("SELECT COALESCE(MAX(replay_version), 0) FROM team_rating_events", Integer.class);
         var replay = rankingService.rebuildAllRankings((maxReplay == null ? 0 : maxReplay) + 1);

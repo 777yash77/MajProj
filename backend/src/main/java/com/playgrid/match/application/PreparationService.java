@@ -30,9 +30,10 @@ public class PreparationService {
     private final LiveUpdates live;
     private final NotificationService inbox;
     private final Clock clock;
+    private final com.playgrid.match.application.FixtureSchedule schedule;
     private final ParticipationService participation;
 
-    public PreparationService(JdbcTemplate db, TeamService teams, VenueAccessService venues,
+    public PreparationService(com.playgrid.match.application.FixtureSchedule schedule, JdbcTemplate db, TeamService teams, VenueAccessService venues,
                               AuditService audit, LiveUpdates live, NotificationService inbox, Clock clock, ParticipationService participation) {
         this.participation = participation;
         this.db = db;
@@ -42,6 +43,7 @@ public class PreparationService {
         this.live = live;
         this.inbox = inbox;
         this.clock = clock;
+        this.schedule = schedule;
     }
 
     private record Game(UUID id, UUID home, UUID away, UUID venue, UUID booking, int version,
@@ -95,6 +97,14 @@ public class PreparationService {
                     """, Integer.class, id, a.bookingId(), a.bookingId(), a.bookingId(), a.bookingId()) == 1,
                     "The linked agreement requires the original slot.");
         }
+        if (id!=null) {
+            check(db.queryForList("SELECT id FROM contract_fixtures WHERE fixture_id=?",id).isEmpty(),
+                    "This match uses accepted contract terms. Cancel it before organising a replacement.");
+            check(db.queryForList("""
+                    SELECT c.id FROM challenges c JOIN fixtures f ON f.challenge_id=c.id
+                    WHERE f.id=? AND c.players_per_side IS NOT NULL AND c.players_per_side<>?
+                    """,id,a.players()).isEmpty(),"Use the agreed challenge team size.");
+        }
         var home = teams.requireTeam(a.home());
         teams.requireOfficialRepresentative(home, actor);
         check(!a.home().equals(a.away()) && !teams.isOfficialRepresentative(a.away(), actor),
@@ -117,6 +127,7 @@ public class PreparationService {
         var s = slots.get(0);
         check(2 * (a.players() + a.substitutes()) <= (int)s.get("capacity_players"), "Players and substitutes exceed venue capacity.");
         UUID key = id == null ? UUID.randomUUID() : id;
+        schedule.reserveTeams(a.home(),a.away(),key,s.get("start_at"),s.get("end_at"));
         check(db.queryForObject("""
                 SELECT COUNT(*) FROM fixtures WHERE id<>? AND resource_id=? AND start_at<? AND end_at>?
                 AND status NOT IN ('CANCELLED','EXPIRED','ABANDONED')
@@ -196,6 +207,7 @@ public class PreparationService {
     private void state(Game g, String status) {
         if (!g.status.equals(status))
             db.update("UPDATE fixtures SET status=?,updated_at=UTC_TIMESTAMP(6) WHERE id=?",status,g.id);
+        if (!g.status.equals(status)) schedule.sync(g.id,status);
         live.changed(recipients(g), "match");
     }
 
@@ -341,6 +353,7 @@ public class PreparationService {
                 LEFT JOIN bookings b ON b.id=f.booking_id WHERE f.id=?
                 """,id));
         result.put("managed",managed);
+        result.put("contractLinked",!db.queryForList("SELECT id FROM contract_fixtures WHERE fixture_id=?",id).isEmpty());
         if (managed.size()==1 && Set.of("IN_PROGRESS","RESULT_PENDING","DISPUTED","CHECK_IN_OPEN").contains(g.status)) {
             result.put("eligible",participation.eligible(id));
             result.put("participantDispute","DISPUTED".equals(g.status) && participation.disagree(id));

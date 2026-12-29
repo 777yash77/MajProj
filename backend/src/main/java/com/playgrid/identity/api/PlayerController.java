@@ -165,16 +165,38 @@ public class PlayerController {
         boolean isSelf = userId.equals(viewer);
 
         var posts = jdbc.query("""
-                SELECT id, body, sport_code, audience, post_type, created_at FROM posts
+                SELECT p.id, p.body, p.sport_code, p.audience, p.post_type, p.created_at, photo.description FROM posts p
+                LEFT JOIN public_sport_photos photo ON photo.post_id=p.id
                 WHERE author_user_id=? AND team_id IS NULL AND club_id IS NULL AND deleted_at IS NULL AND audience IN ('DISTRICT','STATE','NATIONAL')
-                ORDER BY created_at DESC LIMIT 12
+                  AND NOT EXISTS (SELECT 1 FROM content_reports r WHERE r.target_type='POST' AND r.target_id=p.id
+                        AND r.reporter_user_id=? AND r.status='OPEN')
+                ORDER BY (p.id=?) DESC, p.created_at DESC, p.id DESC LIMIT 12
                 """, (r, i) -> Map.<String, Object>of(
                     "id", com.playgrid.shared.db.SqlUuid.get(r, "id"),
                     "body", r.getString("body"),
+                    "photoDescription", java.util.Objects.toString(r.getString("description"), ""),
                     "sportCode", java.util.Objects.toString(r.getString("sport_code"), ""),
                     "postType", r.getString("post_type"),
-                    "createdAt", r.getTimestamp("created_at").toInstant().toString()), userId);
-        var matches = !isSelf && !profile.isShowStatsPublic() ? List.of() : jdbc.query("""
+                    "createdAt", r.getTimestamp("created_at").toInstant().toString()), userId, viewer, profile.getPinnedPostId());
+        boolean statsVisible = isSelf || profile.isShowStatsPublic();
+        var memberships = !isSelf ? List.of() : jdbc.queryForList("""
+                SELECT t.name AS teamName,c.name AS clubName,m.status,m.role,m.joined_at AS joinedAt,m.left_at AS leftAt
+                FROM team_memberships m JOIN teams t ON t.id=m.team_id LEFT JOIN clubs c ON c.id=t.club_id
+                WHERE m.user_id=? AND m.is_permanent ORDER BY m.joined_at DESC LIMIT 30
+                """,userId);
+        var sports = !statsVisible ? List.of() : jdbc.queryForList("""
+                SELECT s.name, COUNT(*) AS appearances FROM fixture_participants fp
+                JOIN fixtures f ON f.id=fp.fixture_id JOIN sport_formats sf ON sf.id=f.sport_format_id
+                JOIN sports s ON s.id=sf.sport_id
+                WHERE fp.user_id=? AND f.status='VERIFIED' AND fp.source='MUTUAL' AND NOT f.is_synthetic
+                GROUP BY s.id,s.name ORDER BY appearances DESC,s.name
+                """,userId);
+        var achievements = !statsVisible ? List.of() : jdbc.queryForList("""
+                SELECT rc.code, rc.title, q.claimed_at AS claimedAt FROM user_reward_claims q
+                JOIN reward_catalog rc ON rc.code=q.reward_code
+                WHERE q.user_id=? AND rc.category='PARTICIPATION' ORDER BY q.claimed_at DESC
+                """,userId);
+        var matches = !statsVisible ? List.of() : jdbc.query("""
                 SELECT f.id, f.fixture_ref, ht.name AS home_name, at.name AS away_name, f.home_score, f.away_score, f.status, f.start_at
                 FROM fixture_participants fa JOIN fixtures f ON f.id=fa.fixture_id
                 JOIN teams ht ON ht.id=f.home_team_id JOIN teams at ON at.id=f.away_team_id
@@ -194,6 +216,7 @@ public class PlayerController {
                 "SELECT EXISTS(SELECT 1 FROM social_follows WHERE user_id=? AND kind='PLAYER' AND target_id=?)",
                 Boolean.class, viewer, userId));
         return Map.of("privateProfile", false, "posts", posts, "matches", matches,
+                "sports",sports,"memberships",memberships,"achievements",achievements,
                 "followers", followers == null ? 0 : followers,
                 "followingCount", followingCount == null ? 0 : followingCount,
                 "isFollowing", isFollowing);

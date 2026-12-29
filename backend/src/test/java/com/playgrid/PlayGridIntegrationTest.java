@@ -558,6 +558,14 @@ class PlayGridIntegrationTest {
                 messagingController.createConversation(new MessagingController.CreateConvRequest("PLAYER_DM", null, null, capB, "Hi", null, null, null, null))));
 
         // 6. Fixtures: QR check-in replay blocked, guest blocked from RANKED check-in, score dispute -> moderator resolve -> Elo +12/-12 -> correction without double-counting player stats!
+        UUID currentSeason = UUID.randomUUID(), otherSeason = UUID.randomUUID();
+        for (UUID season : List.of(currentSeason, otherSeason)) {
+            jdbc.update("""
+                    INSERT INTO seasons (id,code,name,district_id,sport_format_id,starts_at,ends_at,provisional_min_fixtures)
+                    SELECT ?,?,'Season QA',district_id,sport_format_id,UTC_TIMESTAMP()-INTERVAL 1 DAY,UTC_TIMESTAMP()+INTERVAL 1 DAY,1
+                    FROM teams WHERE id=?
+                    """,season,season.toString(),teamA.getId());
+        }
         UUID rankedFix = UUID.randomUUID();
         jdbc.update("INSERT INTO fixtures (id, fixture_ref, venue_id, resource_id, sport_format_id, home_team_id, away_team_id, match_mode, assigned_by_system, start_at, end_at, status, created_at, updated_at) " +
                 "VALUES (?, ?, ?, ?, ?, ?, ?, 'RANKED', TRUE, ?, ?, 'SCHEDULED', ?, ?)",
@@ -565,27 +573,54 @@ class PlayGridIntegrationTest {
                 java.sql.Timestamp.from(now.minus(2, ChronoUnit.HOURS)), java.sql.Timestamp.from(now.minus(1, ChronoUnit.HOURS)),
                 java.sql.Timestamp.from(now), java.sql.Timestamp.from(now));
         String[] codeHolder = new String[1];
+        jdbc.update("UPDATE fixtures SET season_id=? WHERE id=?",currentSeason,rankedFix);
         runAs(owner, Set.of("PLAYER", "VENUE_OWNER"), () -> codeHolder[0] = (String) matchController.openCheckIn(rankedFix).get("checkInCode"));
         runAs(guest, Set.of("PLAYER"), () -> assertThrows(ApiException.class, () ->
                 matchController.checkIn(rankedFix, new MatchController.CheckInRequest(teamA.getId(), codeHolder[0], false, null))));
         runAs(capA, Set.of("PLAYER"), () -> {
             matchController.checkIn(rankedFix, new MatchController.CheckInRequest(teamA.getId(), codeHolder[0], false, null));
             assertThrows(ApiException.class, () -> matchController.checkIn(rankedFix, new MatchController.CheckInRequest(teamA.getId(), codeHolder[0], false, null)));
+        });
+        runAs(capB, Set.of("PLAYER"), () -> matchController.checkIn(rankedFix,
+                new MatchController.CheckInRequest(teamB.getId(), codeHolder[0], false, null)));
+        runAs(capA, Set.of("PLAYER"), () -> {
             matchController.submitScore(rankedFix, new MatchController.SubmitScoreRequest(teamA.getId(), 3, 1, "A view",List.of(capA)));
         });
         runAs(capB, Set.of("PLAYER"), () -> {
-            var res = matchController.submitScore(rankedFix, new MatchController.SubmitScoreRequest(teamB.getId(), 1, 2, "B view",List.of(capA)));
+            var res = matchController.submitScore(rankedFix, new MatchController.SubmitScoreRequest(teamB.getId(), 1, 2, "B view",List.of(capA,capB)));
             assertEquals("DISPUTED", res.get("status"));
+        });
+        runAs(mod, Set.of("PLAYER", "MODERATOR"), () -> {
+            assertThrows(ApiException.class, () -> matchController.moderatorResolve(rankedFix,
+                    new MatchController.ResolveScoreRequest(3, 1, "Unresolved participation")));
+        });
+        runAs(capB, Set.of("PLAYER"), () -> {
+            assertThrows(ApiException.class, () -> matchController.submitScore(rankedFix,
+                    new MatchController.SubmitScoreRequest(teamB.getId(), 3, 1, "Cannot rewrite",List.of(capA))));
+            var review = matchController.submitScore(rankedFix,
+                    new MatchController.SubmitScoreRequest(teamB.getId(), 1, 2, "Bench correction",List.of(capA)));
+            assertEquals(false, review.get("participantDispute"));
+            assertEquals("DISPUTED", review.get("status"));
         });
         runAs(mod, Set.of("PLAYER", "MODERATOR"), () -> {
             var ver = matchController.moderatorResolve(rankedFix, new MatchController.ResolveScoreRequest(3, 1, "Video review confirmed 3-1"));
             assertEquals("VERIFIED", ver.get("status"));
             assertEquals(1212, jdbc.queryForObject("SELECT elo_rating FROM teams WHERE id = ?", Integer.class, teamA.getId()));
             assertEquals(1188, jdbc.queryForObject("SELECT elo_rating FROM teams WHERE id = ?", Integer.class, teamB.getId()));
+            String games = "SELECT verified_assigned_games FROM district_standings WHERE team_id=? AND season_id=?";
+            assertEquals(1, jdbc.queryForObject(games,Integer.class,teamA.getId(),currentSeason));
+            assertEquals(0, jdbc.queryForObject(games,Integer.class,teamA.getId(),otherSeason));
+            assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM fixture_participants WHERE fixture_id=? AND user_id=?",Integer.class,rankedFix,capB));
             // Correct score -> player stats MUST stay appearances=1, wins=1, win_rate_pct=100.0 (NO double-count!)
             matchController.moderatorResolve(rankedFix, new MatchController.ResolveScoreRequest(4, 1, "Corrected final goal"));
             assertEquals(1, jdbc.queryForObject("SELECT appearances FROM verified_player_stats WHERE user_id = ?", Integer.class, capA));
             assertEquals(100.0, jdbc.queryForObject("SELECT win_rate_pct FROM verified_player_stats WHERE user_id = ?", Double.class, capA));
+        });
+
+        runAs(capA, Set.of("PLAYER"), () -> {
+            var profile = playerApi.overview(capA);
+            assertEquals(1, ((List<?>)profile.get("sports")).size());
+            assertFalse(((List<?>)profile.get("memberships")).isEmpty());
         });
 
         // 7. VenueGuard evidence signed link expiry & retention purge
@@ -605,6 +640,7 @@ class PlayGridIntegrationTest {
     @Autowired private com.playgrid.social.api.SocialController social;
     @Autowired private com.playgrid.notification.application.NotificationService notificationService;
     @Autowired private com.playgrid.contract.api.ContractController contractApi;
+    @Autowired private com.playgrid.challenge.api.ChallengeController challengeApi;
     @Autowired private com.playgrid.identity.api.PlayerController playerApi;
     @Autowired private com.playgrid.club.api.ClubAndSubscriptionController clubApi;
 
@@ -719,7 +755,28 @@ class PlayGridIntegrationTest {
                 h,now.plusSeconds(600).toString(),now.plusSeconds(4200).toString(),10.0,8))
                 .stream().anyMatch(c -> c.teamId().equals(v)));
         });
-        UUID id=prep.configure(null,a,new Agreement(booking,h,v,8,1,true,"8 overs","Runs","Water",0));
+        UUID[] journey = new UUID[3];
+        runAs(a,Set.of("PLAYER"),()->{
+            journey[0]=(UUID)challengeApi.create(new com.playgrid.challenge.api.ChallengeController.CreateChallengeRequest(
+                    h,v,booking,null,now.plusSeconds(600).toString(),now.plusSeconds(4200).toString(),"FRIENDLY",160000L,80000L,"Eight overs",8)).getBody().get("id");
+            assertTrue(challengeApi.listOpen(sport,district,"OPEN",80000L,8,now,now.plusSeconds(3600)).stream()
+                    .anyMatch(c -> journey[0].equals(c.get("id"))));
+        });
+        runAs(b,Set.of("PLAYER"),()->{
+            var input = new com.playgrid.challenge.api.ChallengeController.ApplyChallengeRequest(v,"Ready");
+            journey[1]=(UUID)challengeApi.apply(journey[0],input).getBody().get("applicationId");
+            assertThrows(ApiException.class,()->challengeApi.apply(journey[0],input));
+        });
+        runAs(owner,Set.of("PLAYER"),()->assertTrue(((List<?>)challengeApi.get(journey[0]).get("applications")).isEmpty()));
+        runAs(a,Set.of("PLAYER"),()->{
+            var accepted = challengeApi.acceptApplication(journey[0],journey[1]);
+            journey[2]=UUID.fromString(accepted.get("fixtureId").toString());
+            assertFalse(accepted.get("matchShareObligationId").toString().isBlank());
+            assertThrows(ApiException.class,()->challengeApi.acceptApplication(journey[0],journey[1]));
+            assertThrows(ApiException.class,()->challengeApi.privateFallback(journey[0]));
+        });
+        assertThrows(ApiException.class,()->prep.configure(journey[2],a,new Agreement(booking,h,v,7,1,true,"8 overs","Runs","Water",0)));
+        UUID id=prep.configure(journey[2],a,new Agreement(booking,h,v,8,1,true,"8 overs","Runs","Water",0));
         runAs(a,Set.of("PLAYER"),()->{
             assertEquals(1,matchController.list(id).size());
             assertThrows(ApiException.class,()->matchController.submitScore(id,new MatchController.SubmitScoreRequest(h,7,3,null)));
@@ -775,6 +832,46 @@ class PlayGridIntegrationTest {
         assertEquals(16,jdbc.queryForObject("SELECT COUNT(*) FROM fixture_participants WHERE fixture_id=?",Integer.class,id));
         assertEquals(0,jdbc.queryForObject("SELECT COUNT(*) FROM fixture_participants WHERE user_id=?",Integer.class,players.get(7)));
         assertEquals(1,jdbc.queryForObject("SELECT appearances FROM verified_player_stats WHERE user_id=?",Integer.class,sub));
+        UUID future=UUID.randomUUID();
+        jdbc.update("""
+            INSERT INTO bookings(id,booking_ref,venue_id,resource_id,booked_by_user_id,sport_format_id,
+            start_at,end_at,booking_status,quoted_total_paise) VALUES(?,?,?,?,?,?,?,?,'CONFIRMED',160000)
+            """,future,future.toString().substring(0,24),venue.getId(),pitch.getId(),a,sport,
+            java.sql.Timestamp.from(now.plusSeconds(4200)),java.sql.Timestamp.from(now.plusSeconds(7800)));
+        UUID[] offer = new UUID[2];
+        runAs(a,Set.of("PLAYER"),()->{
+            var proposal=contractApi.create(new com.playgrid.contract.api.ContractController.CreateContractRequest(
+                    sport,h,"SINGLE_MATCH","FRIENDLY","Rematch","Same squads",1,8,1,60,"Runs","8 overs",null,
+                    district,"Area",null,null,"FLEXIBLE",null,null,null,null,160000L,"EQUAL",null,null,
+                    null,null,null,null,false,2,null,"ANY",null,false));
+            offer[0]=(UUID)((java.util.Map<?,?>)proposal.getBody().get("contract")).get("id");
+        });
+        runAs(b,Set.of("PLAYER"),()->offer[1]=(UUID)contractApi.apply(offer[0],
+                new com.playgrid.contract.api.ContractController.ApplyContractRequest(v,null,null,null)).getBody().get("applicationId"));
+        var v1=new com.playgrid.contract.api.ContractController.AcceptContractRequest(1);
+        var v2=new com.playgrid.contract.api.ContractController.AcceptContractRequest(2);
+        runAs(a,Set.of("PLAYER"),()->{
+            contractApi.selectOpponent(offer[0],offer[1]);
+            contractApi.accept(offer[0],v1);
+            assertThrows(ApiException.class,()->contractApi.accept(offer[0],v1));
+        });
+        runAs(b,Set.of("PLAYER"),()->contractApi.accept(offer[0],v1));
+        runAs(a,Set.of("PLAYER"),()->{
+            var changed=contractApi.confirmVenue(offer[0],new com.playgrid.contract.api.ContractController.ConfirmVenueRequest(future));
+            assertEquals(false,changed.get("organizerAccepted"));
+            assertEquals(false,changed.get("opponentAccepted"));
+            assertThrows(ApiException.class,()->contractApi.accept(offer[0],v1));
+            contractApi.accept(offer[0],v2);
+        });
+        runAs(b,Set.of("PLAYER"),()->{
+            contractApi.accept(offer[0],v2);
+            assertThrows(ApiException.class,()->contractApi.accept(offer[0],v2));
+        });
+        UUID linked=jdbc.queryForObject("SELECT fixture_id FROM contract_fixtures WHERE contract_id=?",UUID.class,offer[0]);
+        assertEquals("OPPONENT_CONFIRMED",prep.detail(linked,a).get("status"));
+        assertThrows(ApiException.class,()->prep.configure(linked,a,new Agreement(future,h,v,7,0,true,null,null,null,2)));
+        prep.act(linked,b,"cancel",2);
+        assertEquals("CANCELLED",jdbc.queryForObject("SELECT status FROM open_contracts WHERE id=?",String.class,offer[0]));
         runAs(a,Set.of("PLAYER"),()->{
             UUID post=(UUID)social.create(new com.playgrid.social.api.SocialController.CreatePostRequest(
                     h,null,district,"CRICKET","DISTRICT","UPDATE","#innings "+id,null,null,null)).getBody().get("id");

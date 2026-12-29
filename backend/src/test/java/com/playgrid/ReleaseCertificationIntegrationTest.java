@@ -386,7 +386,10 @@ class ReleaseCertificationIntegrationTest {
                     null, null, null, null, null, null, false, 2, null, "ANY", null, false));
             UUID cid = (UUID) ((Map<?, ?>) cr.getBody().get("contract")).get("id");
             var cfs = jdbc.queryForList("SELECT id FROM contract_fixtures WHERE contract_id=? ORDER BY sequence_no", UUID.class, cid);
-            contractApi.updateFixtureStatus(cid, cfs.get(0), new ContractController.FixtureStatusRequest("COMPLETED", "Done"));
+            assertThrows(ApiException.class, () -> contractApi.updateFixtureStatus(cid, cfs.get(0),
+                    new ContractController.FixtureStatusRequest("COMPLETED", "Done")));
+            // Set up the historical completed slot independently of the now-forbidden unilateral action.
+            jdbc.update("UPDATE contract_fixtures SET status='COMPLETED' WHERE id=?",cfs.get(0));
             contractApi.updateFixtureStatus(cid, cfs.get(1), new ContractController.FixtureStatusRequest("CANCELLED", "Rain"));
             contractApi.updateFixtureStatus(cid, cfs.get(2), new ContractController.FixtureStatusRequest("CANCELLED", "Rain"));
             assertEquals("COMPLETED", jdbc.queryForObject("SELECT status FROM open_contracts WHERE id=?", String.class, cid));
