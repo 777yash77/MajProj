@@ -4,11 +4,13 @@ import { useRouter, usePathname } from "next/navigation";
 import { useRef, useState, useEffect } from "react";
 import { useAuth } from "@/lib/auth";
 import { Icon, Empty } from "./ui";
+import { PlayGridLogo } from "./BrandLogo";
 
-// PlayGrid 3.0 simplified 5 primary destinations: Home, Explore, Play, Messages, Profile.
+// PlayGrid primary destinations with direct Community access in top navigation.
 const primary: [string, string, string[]][] = [
-  ["/", "Home", ["/", "/community"]],
+  ["/", "Home", ["/"]],
   ["/discover", "Explore", ["/discover", "/find", "/teams", "/clubs", "/standings"]],
+  ["/community", "Community", ["/community"]],
   ["/play", "Play", ["/play", "/contracts", "/challenges", "/matches", "/bookings", "/courts"]],
   ["/messages", "Messages", ["/messages"]],
   ["/profile", "Profile", ["/profile", "/onboarding", "/notifications", "/rewards"]],
@@ -21,7 +23,6 @@ const extra = [
   ["/teams", "Teams"],
   ["/clubs", "Clubs"],
   ["/find", "Find Players & Teams"],
-  ["/community", "Community Feed"],
   ["/matches", "Matches & Check-In"],
   ["/courts", "Court Sports (1v1 / 2v2)"],
   ["/bookings", "Bookings & Payments"],
@@ -139,11 +140,8 @@ export function Nav() {
     <>
       <header className="top">
         <div className="wrap between">
-          <Link className="logo" href="/">
-            <svg viewBox="0 0 38 30" fill="currentColor" width="37" aria-hidden>
-              <path d="M9 2h17q14 0 8 12-3 7-14 7h-4l2-7h6q4 0 3-5H7zM6 13h8L9 28H1z" />
-            </svg>
-            PlayGrid
+          <Link className="logo" href="/" aria-label="PlayGrid home">
+            <PlayGridLogo size={36} />
           </Link>
           <nav aria-label="Primary">{primary.map(([u, l]) => link([u, l]))}</nav>
           <div className="row tools">

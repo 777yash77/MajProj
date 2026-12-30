@@ -210,16 +210,43 @@ public class PlayerController {
                     "awayScore", r.getInt("away_score"),
                     "status", r.getString("status"),
                     "startAt", r.getTimestamp("start_at").toInstant().toString()), userId);
-        Integer followers = jdbc.queryForObject("SELECT COUNT(*) FROM social_follows WHERE kind='PLAYER' AND target_id=?", Integer.class, userId);
-        Integer followingCount = jdbc.queryForObject("SELECT COUNT(*) FROM social_follows WHERE user_id=?", Integer.class, userId);
-        boolean isFollowing = viewer != null && Boolean.TRUE.equals(jdbc.queryForObject(
+        Integer followers = jdbc.queryForObject("""
+                SELECT COUNT(*) FROM social_follows sf
+                WHERE sf.kind='PLAYER' AND sf.target_id=?
+                  AND (CAST(? AS CHAR(36) CHARACTER SET ascii) COLLATE ascii_bin IS NULL OR NOT EXISTS (
+                      SELECT 1 FROM user_blocks b
+                      WHERE (b.blocker_id=? AND b.blocked_id=sf.user_id)
+                         OR (b.blocked_id=? AND b.blocker_id=sf.user_id)
+                  ))
+                """, Integer.class, userId, viewer, viewer, viewer);
+        Integer followingCount = jdbc.queryForObject("""
+                SELECT COUNT(*) FROM social_follows sf
+                WHERE sf.user_id=?
+                  AND (sf.kind<>'PLAYER' OR CAST(? AS CHAR(36) CHARACTER SET ascii) COLLATE ascii_bin IS NULL OR NOT EXISTS (
+                      SELECT 1 FROM user_blocks b
+                      WHERE (b.blocker_id=? AND b.blocked_id=sf.target_id)
+                         OR (b.blocked_id=? AND b.blocker_id=sf.target_id)
+                  ))
+                """, Integer.class, userId, viewer, viewer, viewer);
+        boolean isFollowing = viewer != null && !isSelf && Boolean.TRUE.equals(jdbc.queryForObject(
                 "SELECT EXISTS(SELECT 1 FROM social_follows WHERE user_id=? AND kind='PLAYER' AND target_id=?)",
                 Boolean.class, viewer, userId));
-        return Map.of("privateProfile", false, "posts", posts, "matches", matches,
-                "sports",sports,"memberships",memberships,"achievements",achievements,
-                "followers", followers == null ? 0 : followers,
-                "followingCount", followingCount == null ? 0 : followingCount,
-                "isFollowing", isFollowing);
+        boolean followsYou = viewer != null && !isSelf && Boolean.TRUE.equals(jdbc.queryForObject(
+                "SELECT EXISTS(SELECT 1 FROM social_follows WHERE user_id=? AND kind='PLAYER' AND target_id=?)",
+                Boolean.class, userId, viewer));
+        var out = new java.util.LinkedHashMap<String, Object>();
+        out.put("privateProfile", false);
+        out.put("posts", posts);
+        out.put("matches", matches);
+        out.put("sports", sports);
+        out.put("memberships", memberships);
+        out.put("achievements", achievements);
+        out.put("followers", followers == null ? 0 : followers);
+        out.put("followingCount", followingCount == null ? 0 : followingCount);
+        out.put("isFollowing", isFollowing);
+        out.put("followsYou", followsYou);
+        out.put("mutual", isFollowing && followsYou);
+        return out;
     }
 
     @GetMapping("/players/{userId}")

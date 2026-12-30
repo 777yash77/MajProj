@@ -4,6 +4,7 @@ import { ReactNode } from "react";
 export { Icon, RankEmblem, ICON_PATHS } from "./icons";
 export type { IconName } from "./icons";
 import { Icon } from "./icons";
+import { TierBadge } from "./TierEmblem";
 import { SkeletonCard } from "./motion";
 export function Heading({
   title,
@@ -116,8 +117,15 @@ export function Crest({
   src?: string | null;
   size?: number;
 }) {
-  const colors = ["#b53c19", "#146b69", "#6355bc", "#1864a3", "#a1356a"];
+  const palettes = [
+    ["#d65126", "#8c260d"],
+    ["#1d8f8a", "#0d4a49"],
+    ["#7b6ce0", "#41348f"],
+    ["#2583cc", "#114675"],
+    ["#c74884", "#701d47"],
+  ];
   const safe = resolveMedia(src);
+  const px = size || 40;
   const dim = size ? { width: size, height: size } : undefined;
   if (safe) {
     return (
@@ -125,55 +133,38 @@ export function Crest({
         src={safe}
         alt={name}
         className="crest crestImg"
-        style={dim}
+        style={{
+          ...dim,
+          borderRadius: Math.round(px * 0.28),
+        }}
       />
     );
   }
+  const [a, b] = palettes[(name?.charCodeAt(0) || 65) % palettes.length];
+  const initials =
+    (name || "P")
+      .split(/\s+/)
+      .map((n) => n.replace(/[^a-zA-Z0-9\u0B80-\u0BFF]/g, ""))
+      .filter(Boolean)
+      .slice(0, 2)
+      .map((n) => n[0])
+      .join("")
+      .toUpperCase() || "P";
   return (
     <span
       aria-hidden
-      className="crest"
-      style={{ backgroundColor: colors[(name?.charCodeAt(0) || 65) % 5], ...dim }}
+      className="crest pgCrestV2"
+      style={{
+        background: `linear-gradient(145deg, ${a} 0%, ${b} 100%)`,
+        borderRadius: Math.round(px * 0.28),
+        fontSize: Math.max(12, Math.round(px * 0.37)),
+        ...dim,
+      }}
     >
-      {(name || "P")
-        .split(/\s+/)
-        .map((n) => n.replace(/[^a-zA-Z0-9\u0B80-\u0BFF]/g, ""))
-        .filter(Boolean)
-        .slice(0, 2)
-        .map((n) => n[0])
-        .join("")
-        .toUpperCase() || "P"}
+      {initials}
     </span>
   );
 }
-export function Tier({ tier }: { tier: string }) {
-  const i = ["BRONZE", "SILVER", "GOLD", "PLATINUM", "DIAMOND"].indexOf(tier);
-  return (
-    <span className="row tier">
-      <svg width="28" height="32" viewBox="0 0 32 36" aria-hidden>
-        <path
-          fill={
-            ["#cc7848", "#bdcddb", "#ffbd32", "#4adbbc", "#67c9ff"][i] || "#aaa"
-          }
-          stroke="#28364a"
-          strokeWidth="1.5"
-          d="M16 1 30 6 27 24 16 34 5 24 2 6Z"
-        />
-        <path
-          fill="#14202d"
-          d={
-            [
-              "M6 14 16 9 26 14 16 21Z",
-              "M6 12 16 7 26 12 16 17ZM7 17l9 5 9-5-9 10Z",
-              "M6 11l6 4 4-8 4 8 6-4-4 10H10Zm5 12h10l-5 5Z",
-              "M16 5 20 13 27 14 20 19 21 26 16 22 11 26 12 19 5 14 12 13Z",
-              "M5 13 11 7H21L27 13 16 28ZM10 14H22L16 21Z",
-            ][i]
-          }
-          fillRule="evenodd"
-        />
-      </svg>
-      {label(tier)}
-    </span>
-  );
+export function Tier({ tier, size = 28 }: { tier: string; size?: number }) {
+  return <TierBadge tier={tier} size={size} />;
 }

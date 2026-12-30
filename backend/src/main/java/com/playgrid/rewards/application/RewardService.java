@@ -32,6 +32,8 @@ import org.springframework.transaction.annotation.Transactional;
 public class RewardService {
     private static final Logger log = LoggerFactory.getLogger(RewardService.class);
     private static final long[] STAGE_DELAY_HOURS = {24L, 72L, 168L, 336L}; // 24h, 3d, 7d, 14d
+    private static final char[] VOUCHER_CHARS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789".toCharArray();
+    private static final java.security.SecureRandom RNG = new java.security.SecureRandom();
 
     private final JdbcTemplate jdbc;
     private final AuditService audit;
@@ -304,6 +306,157 @@ public class RewardService {
     }
 
     @Transactional
+    public Map<String, Object> redeemVoucher(UUID userId, String catalogCode, String idempotencyKey) {
+        String normCode = catalogCode == null ? "" : catalogCode.trim().toUpperCase();
+        if (normCode.isEmpty()) {
+            throw ApiException.badRequest("INVALID_VOUCHER", "Choose a valid voucher reward.");
+        }
+        String idem = (idempotencyKey == null || idempotencyKey.isBlank())
+                ? "voucher:" + userId + ":" + normCode + ":" + UUID.randomUUID()
+                : idempotencyKey.trim();
+        boolean synthetic = isSyntheticUser(userId);
+
+        // Lock wallet row first to serialize concurrent redemptions cleanly.
+        var wallet = lockWallet(userId, synthetic);
+
+        // Check idempotency key so retried network requests never double-charge coins.
+        var existing = jdbc.queryForList("""
+                SELECT id, voucher_code, catalog_code, title, category, coins_spent, value_paise,
+                       status, created_at, expires_at, used_at
+                FROM user_reward_vouchers WHERE idempotency_key = ?
+                """, idem);
+        if (!existing.isEmpty()) {
+            return Map.of(
+                    "voucher", mapVoucherRow(existing.get(0), clock.instant()),
+                    "coinBalance", ((Number) wallet.get("coin_balance")).longValue(),
+                    "duplicate", true,
+                    "testMode", true);
+        }
+
+        var catRows = jdbc.queryForList("""
+                SELECT code, category, title, description, coin_cost, value_paise, valid_days, active
+                FROM reward_voucher_catalog WHERE code = ?
+                """, normCode);
+        if (catRows.isEmpty() || !Boolean.TRUE.equals(catRows.get(0).get("active"))) {
+            throw ApiException.notFound("VOUCHER_NOT_FOUND", "This voucher reward is currently unavailable.");
+        }
+        var cat = catRows.get(0);
+        long cost = ((Number) cat.get("coin_cost")).longValue();
+        long valuePaise = ((Number) cat.get("value_paise")).longValue();
+        int validDays = ((Number) cat.get("valid_days")).intValue();
+        String title = str(cat.get("title"));
+        String category = str(cat.get("category"));
+        long bal = ((Number) wallet.get("coin_balance")).longValue();
+        if (bal < cost) {
+            throw ApiException.conflict("INSUFFICIENT_COINS",
+                    "You need " + (cost - bal) + " more PlayGrid Coins to redeem " + title + ".");
+        }
+
+        long newBal = bal - cost;
+        Instant now = clock.instant();
+        Instant expiresAt = now.plus(Duration.ofDays(validDays));
+        UUID voucherId = UUID.randomUUID();
+        String voucherCode = generateVoucherCode();
+
+        jdbc.update("UPDATE user_reward_wallets SET coin_balance=?, updated_at=? WHERE user_id=?",
+                newBal, Timestamp.from(now), userId);
+        jdbc.update("""
+                INSERT INTO user_reward_vouchers
+                  (id, voucher_code, user_id, catalog_code, title, category, coins_spent, value_paise, status, idempotency_key, is_synthetic, created_at, expires_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'ACTIVE', ?, ?, ?, ?)
+                """, voucherId, voucherCode, userId, normCode, title, category, cost, valuePaise,
+                idem, synthetic, Timestamp.from(now), Timestamp.from(expiresAt));
+        jdbc.update("""
+                INSERT INTO reward_transactions
+                  (id, user_id, tx_type, reward_code, source_event, coins_delta, xp_delta, balance_after, idempotency_key, is_synthetic, note, created_at)
+                VALUES (?, ?, 'REDEEM', NULL, ?, ?, 0, ?, ?, ?, ?, ?)
+                """, UUID.randomUUID(), userId, "VOUCHER:" + voucherId, -cost, newBal,
+                "tx:" + idem, synthetic,
+                "Redeemed " + title + " (" + voucherCode + ", test-mode voucher)",
+                Timestamp.from(now));
+        audit.record(userId, "VOUCHER_REDEEMED", "VOUCHER", voucherId,
+                Map.of("catalog", normCode, "code", voucherCode, "cost", cost, "valuePaise", valuePaise, "balanceAfter", newBal));
+
+        Map<String, Object> voucher = new LinkedHashMap<>();
+        voucher.put("id", voucherId);
+        voucher.put("voucherCode", voucherCode);
+        voucher.put("catalogCode", normCode);
+        voucher.put("title", title);
+        voucher.put("category", category);
+        voucher.put("coinsSpent", cost);
+        voucher.put("valuePaise", valuePaise);
+        voucher.put("status", "ACTIVE");
+        voucher.put("createdAt", now.toString());
+        voucher.put("expiresAt", expiresAt.toString());
+        voucher.put("usedAt", null);
+        voucher.put("testMode", true);
+        return Map.of("voucher", voucher, "coinBalance", newBal, "duplicate", false, "testMode", true);
+    }
+
+    @Transactional
+    public Map<String, Object> markVoucherUsed(UUID userId, UUID voucherId) {
+        var rows = jdbc.queryForList("""
+                SELECT id, user_id, voucher_code, catalog_code, title, category, coins_spent, value_paise,
+                       status, created_at, expires_at, used_at
+                FROM user_reward_vouchers WHERE id = ? FOR UPDATE
+                """, voucherId);
+        if (rows.isEmpty()) {
+            throw ApiException.notFound("VOUCHER_NOT_FOUND", "Voucher not found.");
+        }
+        var row = rows.get(0);
+        if (!userId.equals(SqlUuid.from(row.get("user_id")))) {
+            throw ApiException.forbidden("VOUCHER_FORBIDDEN", "You can only manage your own vouchers.");
+        }
+        Instant now = clock.instant();
+        String status = str(row.get("status"));
+        Instant expiresAt = toInstant(row.get("expires_at"));
+        if (!"ACTIVE".equals(status)) {
+            throw ApiException.conflict("VOUCHER_NOT_ACTIVE", "This voucher has already been " + status.toLowerCase() + ".");
+        }
+        if (expiresAt.isBefore(now)) {
+            jdbc.update("UPDATE user_reward_vouchers SET status='EXPIRED' WHERE id=?", voucherId);
+            throw ApiException.conflict("VOUCHER_EXPIRED", "This voucher has expired.");
+        }
+        jdbc.update("UPDATE user_reward_vouchers SET status='USED', used_at=? WHERE id=?",
+                Timestamp.from(now), voucherId);
+        row.put("status", "USED");
+        row.put("used_at", Timestamp.from(now));
+        audit.record(userId, "VOUCHER_MARKED_USED", "VOUCHER", voucherId,
+                Map.of("code", str(row.get("voucher_code"))));
+        return mapVoucherRow(row, now);
+    }
+
+    private String generateVoucherCode() {
+        StringBuilder sb = new StringBuilder("PG-VCH-");
+        for (int i = 0; i < 8; i++) {
+            sb.append(VOUCHER_CHARS[RNG.nextInt(VOUCHER_CHARS.length)]);
+        }
+        return sb.toString();
+    }
+
+    private Map<String, Object> mapVoucherRow(Map<String, Object> r, Instant now) {
+        Instant expiresAt = toInstant(r.get("expires_at"));
+        String status = str(r.get("status"));
+        if ("ACTIVE".equals(status) && expiresAt.isBefore(now)) {
+            status = "EXPIRED";
+        }
+        Map<String, Object> m = new LinkedHashMap<>();
+        m.put("id", SqlUuid.from(r.get("id")));
+        m.put("voucherCode", str(r.get("voucher_code")));
+        m.put("catalogCode", str(r.get("catalog_code")));
+        m.put("title", str(r.get("title")));
+        m.put("category", str(r.get("category")));
+        m.put("coinsSpent", ((Number) r.get("coins_spent")).longValue());
+        m.put("valuePaise", ((Number) r.get("value_paise")).longValue());
+        m.put("status", status);
+        m.put("createdAt", toInstant(r.get("created_at")).toString());
+        m.put("expiresAt", expiresAt.toString());
+        m.put("usedAt", r.get("used_at") == null ? null : toInstant(r.get("used_at")).toString());
+        m.put("testMode", true);
+        return m;
+    }
+
+    @Transactional
     public Map<String, Object> setCosmeticEquipped(UUID userId, String itemCode, boolean equip) {
         String normCode = itemCode.trim().toUpperCase();
         int updated = jdbc.update("UPDATE user_cosmetics SET equipped=? WHERE user_id=? AND item_code=?",
@@ -516,6 +669,24 @@ public class RewardService {
                         "unlockedAt", r.getTimestamp("unlocked_at").toInstant().toString()), userId);
 
         var reminder = jdbc.queryForMap("SELECT completed_once, reminders_sent, dismissed, disabled, timezone, quiet_start_hour, quiet_end_hour FROM profile_reminder_state WHERE user_id=?", userId);
+        Instant now = clock.instant();
+        var voucherCatalog = jdbc.query("""
+                SELECT code, category, title, description, coin_cost, value_paise, valid_days
+                FROM reward_voucher_catalog WHERE active=TRUE ORDER BY coin_cost, code
+                """, (r, i) -> Map.<String, Object>of(
+                        "code", r.getString("code"),
+                        "category", r.getString("category"),
+                        "title", r.getString("title"),
+                        "description", r.getString("description"),
+                        "coinCost", r.getLong("coin_cost"),
+                        "valuePaise", r.getLong("value_paise"),
+                        "validDays", r.getInt("valid_days"),
+                        "testMode", true));
+        var vouchers = jdbc.queryForList("""
+                SELECT id, voucher_code, catalog_code, title, category, coins_spent, value_paise,
+                       status, created_at, expires_at, used_at
+                FROM user_reward_vouchers WHERE user_id=? ORDER BY FIELD(status,'ACTIVE','USED','EXPIRED'), created_at DESC LIMIT 40
+                """, userId).stream().map(row -> mapVoucherRow(row, now)).toList();
 
         return Map.<String, Object>ofEntries(
                 Map.entry("coinBalance", bal),
@@ -523,10 +694,12 @@ public class RewardService {
                 Map.entry("level", level),
                 Map.entry("nextLevelXp", nextLevelXp(level)),
                 Map.entry("isSynthetic", synthetic),
-                Map.entry("notice", "PlayGrid Coins are non-monetary, non-transferable platform rewards and never affect competitive rankings."),
+                Map.entry("notice", "PlayGrid Coins convert to test-mode direct-venue vouchers (100 coins = ₹10 off). No funds are held or debited, and coins never affect Elo or standings."),
                 Map.entry("completion", comp),
                 Map.entry("catalog", catalog),
                 Map.entry("cosmetics", cosmetics),
+                Map.entry("voucherCatalog", voucherCatalog),
+                Map.entry("vouchers", vouchers),
                 Map.entry("history", history),
                 Map.entry("achievements", achievements),
                 Map.entry("reminders", reminder));

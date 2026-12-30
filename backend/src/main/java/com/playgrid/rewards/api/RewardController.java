@@ -49,6 +49,18 @@ public class RewardController {
                 req != null ? req.idempotencyKey() : null);
     }
 
+    @PostMapping("/rewards/vouchers/{catalogCode}/redeem")
+    public Map<String, Object> redeemVoucher(@PathVariable String catalogCode,
+                                             @RequestBody(required = false) RedeemRequest req) {
+        return rewards.redeemVoucher(CurrentUser.require().userId(), catalogCode,
+                req != null ? req.idempotencyKey() : null);
+    }
+
+    @PostMapping("/rewards/vouchers/{voucherId}/mark-used")
+    public Map<String, Object> markVoucherUsed(@PathVariable UUID voucherId) {
+        return rewards.markVoucherUsed(CurrentUser.require().userId(), voucherId);
+    }
+
     @PutMapping("/rewards/cosmetics/{itemCode}/equip")
     public Map<String, Object> equip(@PathVariable String itemCode, @RequestBody EquipRequest req) {
         return rewards.setCosmeticEquipped(CurrentUser.require().userId(), itemCode, req.equipped());

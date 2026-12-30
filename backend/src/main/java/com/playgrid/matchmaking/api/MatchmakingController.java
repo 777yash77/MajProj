@@ -72,14 +72,6 @@ public class MatchmakingController {
                 .orElseThrow(() -> ApiException.notFound("DISTRICT_NOT_FOUND", "District not found"));
         var format = formatRepo.findById(req.sportFormatId())
                 .orElseThrow(() -> ApiException.notFound("FORMAT_NOT_FOUND", "Sport format not found"));
-        if (req.teamId() != null && memberRepo.findByTeamIdAndUserIdAndStatus(req.teamId(), me.userId(), "ACTIVE").isEmpty()) {
-            throw ApiException.forbidden("TEAM_REQUIRED", "Join the team before requesting a game.");
-        }
-        if (req.teamId()!=null && jdbc.queryForObject("""
-                SELECT COUNT(*) FROM teams t JOIN sport_formats f ON t.sport_format_id=f.id
-                WHERE t.id=? AND t.status='ACTIVE' AND f.sport_id=? AND f.team_based
-                """,Integer.class,req.teamId(),format.getSportId())!=1)
-            throw ApiException.badRequest("TEAM_SPORT","Select a team for this sport.");
         String intent = req.intent() != null ? req.intent().toUpperCase() : "FRIENDLY";
         int size = format.isTeamBased() && req.playersPerSide() != null ? req.playersPerSide() : format.getTeamSize();
         if (format.isTeamBased() && size < 2) {
@@ -90,15 +82,31 @@ public class MatchmakingController {
         }
         String entryMode = req.entryMode() != null && !req.entryMode().isBlank()
                 ? req.entryMode().trim().toUpperCase()
-                : (req.teamId() != null ? "TEAM" : (req.groupSize() != null && req.groupSize() > 1 ? "GROUP" : "FREE_AGENT"));
+                : (format.isTeamBased() ? "TEAM" : (req.teamId() != null ? "TEAM" : (req.groupSize() != null && req.groupSize() > 1 ? "GROUP" : "FREE_AGENT")));
         if (!List.of("FREE_AGENT", "GROUP", "TEAM").contains(entryMode)) {
             throw ApiException.badRequest("INVALID_ENTRY_MODE", "Entry mode must be FREE_AGENT, GROUP, or TEAM.");
         }
-        if (format.isTeamBased() && "RANKED".equals(intent) && !"TEAM".equals(entryMode)) {
-            throw ApiException.badRequest("TEAM_REQUIRED_FOR_RANKED", "Competitive ranked team matches require a registered team.");
+        if (format.isTeamBased() && !"TEAM".equals(entryMode)) {
+            throw ApiException.badRequest("TEAM_REQUIRED_FOR_SPORT",
+                    "Team sports require a registered team. Join a local team first (max 3 active teams across sports), and ask your team leader to schedule the match.");
         }
         if ("TEAM".equals(entryMode) && req.teamId() == null) {
             throw ApiException.badRequest("TEAM_REQUIRED", "Select a registered team for team matchmaking.");
+        }
+        if (req.teamId() != null) {
+            var membership = memberRepo.findByTeamIdAndUserIdAndStatus(req.teamId(), me.userId(), "ACTIVE")
+                    .orElseThrow(() -> ApiException.forbidden("TEAM_REQUIRED", "Join the team before requesting a game."));
+            if (format.isTeamBased() && (!membership.isPermanent()
+                    || !List.of("ADMIN", "CO_ADMIN", "CAPTAIN").contains(membership.getRole()))) {
+                throw ApiException.forbidden("TEAM_LEADER_REQUIRED",
+                        "Only your team leader (Admin, Co-Admin, or Captain) can schedule matches for this team.");
+            }
+            if (jdbc.queryForObject("""
+                    SELECT COUNT(*) FROM teams t JOIN sport_formats f ON t.sport_format_id=f.id
+                    WHERE t.id=? AND t.status='ACTIVE' AND f.sport_id=? AND f.team_based
+                    """, Integer.class, req.teamId(), format.getSportId()) != 1) {
+                throw ApiException.badRequest("TEAM_SPORT", "Select an active team registered for this sport.");
+            }
         }
         int groupSize;
         if ("GROUP".equals(entryMode)) {
@@ -132,15 +140,16 @@ public class MatchmakingController {
         jdbc.update("UPDATE play_requests SET group_size = ?, players_per_side = ?, entry_mode = ? WHERE id = ?", groupSize, size, entryMode, id);
         // Check existing open challenges / group matches immediately
         List<Map<String, Object>> matchingChallenges = jdbc.query(
-                "SELECT id, challenge_ref, start_at, end_at, opponent_share_paise FROM challenges " +
-                "WHERE status = 'OPEN' AND sport_format_id = ? AND start_at < ? AND end_at > ? LIMIT 5",
+                "SELECT c.id, c.challenge_ref, c.start_at, c.end_at, c.opponent_share_paise FROM challenges c " +
+                "JOIN sport_formats sf ON sf.id = c.sport_format_id " +
+                "WHERE c.status = 'OPEN' AND sf.sport_id = ? AND c.start_at < ? AND c.end_at > ? LIMIT 5",
                 (rs, i) -> Map.of(
                         "challengeId", SqlUuid.get(rs, "id"),
                         "challengeRef", rs.getString("challenge_ref"),
                         "startAt", rs.getTimestamp("start_at").toInstant().toString(),
                         "opponentSharePaise", rs.getLong("opponent_share_paise")
                 ),
-                format.getId(), java.sql.Timestamp.from(end), java.sql.Timestamp.from(start)
+                format.getSportId(), java.sql.Timestamp.from(end), java.sql.Timestamp.from(start)
         );
         int requiredPlayers = size * 2;
         long quoteEstimatePaise = 160000L;

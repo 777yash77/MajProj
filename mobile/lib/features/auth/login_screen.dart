@@ -28,8 +28,30 @@ class _Login extends ConsumerState<LoginScreen> {
             child: ListView(padding: const EdgeInsets.all(18), children: [
       ClipRRect(
           borderRadius: BorderRadius.circular(14),
-          child: Image.asset('assets/football760.webp',
-              cacheWidth: 720, fit: BoxFit.cover, height: 172)),
+          child: Stack(
+            alignment: Alignment.bottomLeft,
+            children: [
+              Image.asset('assets/football760.webp',
+                  cacheWidth: 720,
+                  width: double.infinity,
+                  fit: BoxFit.cover,
+                  height: 172),
+              Container(
+                height: 172,
+                decoration: const BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
+                    colors: [Color(0x22081018), Color(0xd6081018)],
+                  ),
+                ),
+              ),
+              const Padding(
+                padding: EdgeInsets.all(14),
+                child: PlayGridLogo(size: 36, onDark: true),
+              ),
+            ],
+          )),
       const SizedBox(height: 16),
       Panel([
         TitleText(create ? 'Join PlayGrid' : 'Welcome back'),

@@ -67,10 +67,25 @@ class _Games extends ConsumerState<Games> {
       place = '',
       intent = 'FRIENDLY',
       sideSize = '5',
-      size = '1',
-      radius = '25',
-      mode = 'FREE_AGENT';
+      radius = '25';
   bool partner = false;
+
+  List<int> _presetsFor(String sport) => switch (sport.toUpperCase()) {
+        'CRICKET' => const [6, 8, 11],
+        'FOOTBALL' => const [5, 7, 11],
+        'BASKETBALL' => const [3, 5],
+        'VOLLEYBALL' => const [6],
+        'HOCKEY' => const [6, 11],
+        _ => const [5, 7, 11],
+      };
+
+  @override
+  void initState() {
+    super.initState();
+    if (!individual.contains(widget.sport)) {
+      sideSize = '${_presetsFor(widget.sport).first}';
+    }
+  }
   @override
   Widget build(BuildContext context) {
     final s = widget.sport, court = individual.contains(s);
@@ -151,44 +166,164 @@ class _Games extends ConsumerState<Games> {
                         if (booking == '')
                           Field('Public court name', place, (v) => place = v)
                       ] else ...[
-                        Choice(
-                            'How are you joining?',
-                            const {
-                              'FREE_AGENT': 'Join alone (free agent)',
-                              'GROUP': 'Bring a group',
-                              'TEAM': 'Full team'
-                            },
-                            mode,
-                            (v) => setState(() {
-                              mode = v;
-                              if (v != 'TEAM' && intent == 'RANKED') {
-                                intent = 'FRIENDLY';
-                              }
-                            })),
-                        if (mode == 'FREE_AGENT')
-                          Text(
-                              '$s is played in full sides, not 1v1. Joining alone puts you in a pickup pool to form teams.'),
-                        Field('Players per side', sideSize, (v) => sideSize = v,
+                        // Team sports: NO solo/group pickup — teams only, team leaders schedule (max 3 active teams across sports).
+                        Container(
+                          padding: const EdgeInsets.all(12),
+                          decoration: BoxDecoration(
+                            color: const Color(0xff101820),
+                            borderRadius: BorderRadius.circular(14),
+                          ),
+                          child: Row(
+                            children: [
+                              const Icon(Icons.shield_outlined,
+                                  color: Color(0xffc5f542), size: 22),
+                              const SizedBox(width: 10),
+                              Expanded(
+                                child: Text(
+                                  '${sportLabel(s)} is a team sport. Join a local team (max 3 active teams) and let your team leader schedule matches.',
+                                  style: const TextStyle(
+                                    color: Colors.white,
+                                    fontSize: 12.5,
+                                    height: 1.35,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        Wrap(
+                          spacing: 6,
+                          runSpacing: 6,
+                          children: [
+                            for (final pSize in _presetsFor(s))
+                              ChoiceChip(
+                                label: Text('${pSize}v$pSize'),
+                                selected: sideSize == '$pSize',
+                                onSelected: (_) =>
+                                    setState(() => sideSize = '$pSize'),
+                              ),
+                          ],
+                        ),
+                        Field('Players per side', sideSize,
+                            (v) => setState(() => sideSize = v),
                             numeric: true),
-                        if (mode == 'GROUP')
-                          Field('Group size (2+)', size, (v) => size = v,
-                              numeric: true),
-                        if (mode == 'TEAM')
-                          Remote(
-                              '/teams/mine',
-                              (data) => Choice('Team', names(data), team,
-                                  (v) => setState(() => team = v))),
+                        Remote('/teams/mine', (data) {
+                          final allMine = rows(data);
+                          final permCount = allMine
+                              .where((t) => t['myRole'] != 'GUEST')
+                              .length;
+                          final activeSportId = options.first['sportId'];
+                          bool matchesSport(Data t) {
+                            if (activeSportId != null && t['sportId'] != null) {
+                              return t['sportId'] == activeSportId;
+                            }
+                            if (t['sportCode'] != null) {
+                              return '${t['sportCode']}'.toUpperCase() ==
+                                  s.toUpperCase();
+                            }
+                            return t['sportFormatId'] == id;
+                          }
+
+                          final sportTeams =
+                              allMine.where(matchesSport).toList();
+                          final ledTeams = sportTeams
+                              .where((t) => t['canManage'] == true)
+                              .toList();
+                          final memberOnly = sportTeams
+                              .where((t) => t['canManage'] != true)
+                              .toList();
+                          final selectedId =
+                              ledTeams.any((t) => t['id'] == team)
+                                  ? team
+                                  : (ledTeams.isNotEmpty
+                                      ? ledTeams.first['id'] as String
+                                      : null);
+                          if (selectedId != team) {
+                            WidgetsBinding.instance.addPostFrameCallback((_) {
+                              if (mounted && selectedId != team) {
+                                setState(() => team = selectedId);
+                              }
+                            });
+                          }
+                          if (ledTeams.isNotEmpty) {
+                            return Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                Text(
+                                  'Your eligible team ($permCount/3 active teams)',
+                                  style: const TextStyle(
+                                      fontWeight: FontWeight.w800,
+                                      fontSize: 13),
+                                ),
+                                const SizedBox(height: 6),
+                                Choice(
+                                  'Team (Leader only)',
+                                  {
+                                    for (final t in ledTeams)
+                                      t['id'] as String:
+                                          "${t['name']} · ${t['myRole'] ?? 'LEADER'}"
+                                  },
+                                  selectedId,
+                                  (v) => setState(() => team = v),
+                                ),
+                              ],
+                            );
+                          }
+                          if (memberOnly.isNotEmpty) {
+                            return Container(
+                              padding: const EdgeInsets.all(12),
+                              decoration: BoxDecoration(
+                                color: Colors.amber.withValues(alpha: 0.14),
+                                borderRadius: BorderRadius.circular(12),
+                                border: Border.all(
+                                    color: Colors.amber.withValues(alpha: 0.5)),
+                              ),
+                              child: Text(
+                                "Only your team leader (Admin, Co-Admin, or Captain) can schedule matches for ${memberOnly.map((t) => t['name']).join(', ')}.",
+                                style: const TextStyle(fontSize: 12.5),
+                              ),
+                            );
+                          }
+                          return Container(
+                            padding: const EdgeInsets.all(12),
+                            decoration: BoxDecoration(
+                              borderRadius: BorderRadius.circular(12),
+                              border: Border.all(
+                                  color: Theme.of(context)
+                                      .colorScheme
+                                      .primary
+                                      .withValues(alpha: 0.45)),
+                            ),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  'Join a local ${sportLabel(s)} team first ($permCount/3 active teams).',
+                                  style: const TextStyle(
+                                      fontWeight: FontWeight.w800,
+                                      fontSize: 13),
+                                ),
+                                const SizedBox(height: 4),
+                                const Text(
+                                  'Solo play is not available for team sports. Find a local squad or create a team if you have room.',
+                                  style: TextStyle(fontSize: 12.5),
+                                ),
+                                const SizedBox(height: 8),
+                                OutlinedButton(
+                                  onPressed: () => context.push('/more/Teams'),
+                                  child: const Text('Browse / Manage teams'),
+                                ),
+                              ],
+                            ),
+                          );
+                        }),
                         Choice(
                             'Play style',
-                            mode == 'TEAM'
-                                ? const {
-                                    'FRIENDLY': 'Recreational',
-                                    'RANKED': 'Competitive (Ranked)'
-                                  }
-                                : const {
-                                    'FRIENDLY': 'Recreational',
-                                    'PRACTICE': 'Practice'
-                                  },
+                            const {
+                              'FRIENDLY': 'Friendly (Casual)',
+                              'RANKED': 'Ranked (District Elo)',
+                              'PRACTICE': 'Practice',
+                            },
                             intent,
                             (v) => setState(() => intent = v)),
                         Field('Radius (km)', radius, (v) => radius = v,
@@ -224,16 +359,13 @@ class _Games extends ConsumerState<Games> {
                           });
                           return 'Invitation saved. Payment is coordinated directly.';
                         }
-                        if (mode == 'TEAM' && team == null)
-                          return 'Select a team first.';
+                        if (team == null) {
+                          return 'Join or lead a ${sportLabel(s)} team first (max 3 active teams across sports).';
+                        }
                         final parsedSide = int.tryParse(sideSize);
                         final parsedRadius = int.tryParse(radius);
-                        final parsedGroup = int.tryParse(size) ?? 1;
                         if (parsedSide == null || parsedSide < 2 || parsedSide > 30) {
                           return 'Enter players per side between 2 and 30.';
-                        }
-                        if (mode == 'GROUP' && (parsedGroup < 2 || parsedGroup > parsedSide)) {
-                          return 'Group size must be between 2 and $parsedSide.';
                         }
                         if (parsedRadius == null || parsedRadius < 1) {
                           return 'Enter a valid radius in km.';
@@ -242,15 +374,14 @@ class _Games extends ConsumerState<Games> {
                             await api.post('/play-now/requests', body: {
                           'sportFormatId': id,
                           'playersPerSide': parsedSide,
-                          'entryMode': mode,
-                          'intent': mode != 'TEAM' && intent == 'RANKED' ? 'FRIENDLY' : intent,
+                          'entryMode': 'TEAM',
+                          'intent': intent,
                           'districtId': p['districtId'],
                           'maxRadiusKm': parsedRadius,
                           'windowStartAt': utc(date, start),
                           'windowEndAt': utc(date, end),
                           'maxPricePerPersonPaise': money(amount),
-                          if (mode == 'GROUP') 'groupSize': parsedGroup,
-                          if (mode == 'TEAM') 'teamId': team
+                          'teamId': team
                         });
                         return "Saved · ${result['matchingOpenChallenges'].length} open games · estimate ${formatInrPaise(result['budgetEstimate']['perPersonMaxPaise'])} each.";
                       }, refresh: const ['/courts'])

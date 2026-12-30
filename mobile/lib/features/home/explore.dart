@@ -272,7 +272,6 @@ class Teams extends StatefulWidget {
 
 class _Teams extends State<Teams> {
   String query = '', draft = '', sport = '';
-  final introductions = <String, String>{};
   @override
   Widget build(BuildContext context) => Column(children: [
         Padding(
@@ -285,8 +284,12 @@ class _Teams extends State<Teams> {
                     '': 'All sports',
                     'FOOTBALL': 'Football',
                     'CRICKET': 'Cricket',
+                    'VOLLEYBALL': 'Volleyball',
                     'BASKETBALL': 'Basketball',
-                    'VOLLEYBALL': 'Volleyball'
+                    'HOCKEY': 'Hockey',
+                    'BADMINTON': 'Badminton',
+                    'TENNIS': 'Tennis',
+                    'TABLE_TENNIS': 'Table tennis',
                   },
                   sport,
                   (v) => setState(() => sport = v)),
@@ -306,27 +309,23 @@ class _Teams extends State<Teams> {
         Expanded(
             child: Feed(
                 '/discovery/teams?sport=$sport&q=${Uri.encodeQueryComponent(query)}',
-                (t) => Panel([
-                      TitleText(t['name']),
-                      Text(
-                          "${t['location']} · ${t['publicTeamId']} · Elo ${t['eloRating']}"),
-                      Text(
-                          "Captain ${t['captain']} · Capacity ${t['capacity']}"),
-                      Text(t['reason']),
-                      if (t['recruitmentOpen'] == true)
-                        ExpansionTile(
-                            title: const Text('Request membership'),
-                            children: [
-                              Field('Introduction', introductions[t['id']],
-                                  (v) => introductions[t['id']] = v,
-                                  key: ValueKey(t['id'])),
-                              ActionButton('Apply', (api) async {
-                                await api.post("/teams/${t['id']}/applications",
-                                    body: {'message': introductions[t['id']]});
-                                return 'Sent for captain approval.';
-                              })
-                            ])
-                    ])))
+                (t) => TeamDiscoveryCard(
+                      team: t,
+                      showSportAndId: true,
+                      onTap: () => Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                          builder: (_) => TeamDetailScreen(t['id'].toString()),
+                        ),
+                      ),
+                      trailingAction: t['recruitmentOpen'] == true
+                          ? ActionButton('Join', (api) async {
+                              await api.post("/teams/${t['id']}/applications",
+                                  body: {});
+                              return 'Application sent for team approval.';
+                            })
+                          : null,
+                    )))
       ]);
 }
 

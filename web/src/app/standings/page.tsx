@@ -2,7 +2,8 @@
 import { useState } from "react";
 import { useData, Named, Standing } from "@/lib/data";
 import { Board } from "@/components/Sports";
-import { Heading, Result, Tier, Options } from "@/components/ui";
+import { Heading, Result, Options } from "@/components/ui";
+import { TierCrestSvg, TIER_META, TIER_ORDER } from "@/components/TierEmblem";
 export default function Standings() {
   const seasons = useData<
       (Named & {
@@ -42,10 +43,22 @@ export default function Standings() {
         </div>
         <aside className="card flow">
           <h2>Competitive tiers</h2>
-          <div className="row">
-            {["BRONZE", "SILVER", "GOLD", "PLATINUM", "DIAMOND"].map((t) => (
-              <Tier key={t} tier={t} />
-            ))}
+          <div className="pgTierShowcase">
+            {TIER_ORDER.map((t) => {
+              const meta = TIER_META[t];
+              return (
+                <div key={t} className={`pgTierCard is-${t.toLowerCase()}`}>
+                  <TierCrestSvg tier={t} size={44} />
+                  <div style={{ minWidth: 0 }}>
+                    <div className="row" style={{ gap: 6 }}>
+                      <strong>{meta.label}</strong>
+                      <span className="pgTierRankNum">{meta.num}</span>
+                    </div>
+                    <small>{meta.title} · {meta.summary}</small>
+                  </div>
+                </div>
+              );
+            })}
           </div>
           <p>
             Only verified, assigned ranked fixtures affect official standings.

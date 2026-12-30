@@ -13,6 +13,7 @@ import 'explore.dart';
 import 'messages.dart';
 import 'nearby.dart';
 import 'club.dart';
+import 'rewards_screen.dart';
 
 class ShellScreen extends ConsumerStatefulWidget {
   const ShellScreen({super.key});
@@ -31,11 +32,7 @@ class _Shell extends ConsumerState<ShellScreen> {
     final security = u.canAccessVenueGuard;
     return Scaffold(
         appBar: AppBar(
-            title: const Text('PlayGrid',
-                style: TextStyle(
-                    fontWeight: FontWeight.w900,
-                    fontStyle: FontStyle.italic,
-                    letterSpacing: -1)),
+            title: const PlayGridLogo(size: 30),
             actions: [
               if (owner)
                 IconButton(
@@ -155,17 +152,24 @@ class _Home extends ConsumerState<Home> {
                                 label: const Text('Play Now'))
                           ]))),
               const SizedBox(height: 12),
-              Wrap(
-                  spacing: 6,
-                  children: choices
-                      .map((s) => ChoiceChip(
-                          label: Text(s['code']),
-                          avatar: SportIcon(s['code'], size: 19),
+              SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: Row(
+                  children: [
+                    for (final s in choices)
+                      Padding(
+                        padding: const EdgeInsets.only(right: 8),
+                        child: _SportTabPill(
+                          code: '${s['code']}',
                           selected: sport == s['code'],
-                          onSelected: (_) =>
-                              setState(() => selected = s['code'])))
-                      .toList()),
-              Wrap(spacing: 10, children: [
+                          onTap: () => setState(() => selected = '${s['code']}'),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 8),
+              Wrap(spacing: 8, runSpacing: 4, children: [
                 ActionChip(
                     label: const Text('Contracts'),
                     onPressed: () => Navigator.push(
@@ -194,20 +198,106 @@ class _Home extends ConsumerState<Home> {
                   court
                       ? '/courts/players?sport=$sport'
                       : '/discovery/teams?sport=$sport&open=true',
-                  (data) => Panel([
-                        TitleText(
-                            court ? 'Compatible players' : 'Recruiting teams'),
-                        if (rows(data).isEmpty)
-                          const Text('No matches in range yet.'),
-                        for (final item in rows(data).take(3))
+                  (data) {
+                final items = rows(data);
+                final radius = active['radiusKm'] ?? p['radiusKm'];
+                final goalText = goalLabel(active['goal']);
+                return Panel([
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            TitleText(court
+                                ? '${sportLabel(sport)} players nearby'
+                                : 'Recruiting ${sportLabel(sport)} teams'),
+                            const SizedBox(height: 3),
+                            Wrap(
+                              spacing: 6,
+                              runSpacing: 4,
+                              crossAxisAlignment: WrapCrossAlignment.center,
+                              children: [
+                                Text(
+                                  'Within $radius km',
+                                  style: Theme.of(context).textTheme.bodySmall,
+                                ),
+                                if (goalText != null) StatusPill(goalText),
+                              ],
+                            ),
+                          ],
+                        ),
+                      ),
+                      TextButton.icon(
+                        onPressed: () => context.push('/setup'),
+                        icon: const Icon(Icons.tune, size: 15),
+                        label: const Text('Edit'),
+                      ),
+                    ],
+                  ),
+                  if (items.isEmpty)
+                    Container(
+                      padding: const EdgeInsets.all(16),
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(
+                            color:
+                                Theme.of(context).brightness == Brightness.dark
+                                    ? const Color(0xff374658)
+                                    : const Color(0xffd9e0e6)),
+                      ),
+                      child: Column(
+                        spacing: 8,
+                        children: [
+                          const Icon(Icons.groups_outlined, size: 26),
                           Text(
-                              "${item['name']} · ${item['reason'] ?? "${item['distanceKm']} km"}"),
-                        OutlinedButton(
-                            onPressed: () => context
-                                .push(court ? '/games/$sport' : '/more/Teams'),
-                            child: Text(
-                                court ? 'Court invitations' : 'Find a team'))
-                      ])),
+                            court
+                                ? 'No compatible ${sportLabel(sport)} players yet.'
+                                : 'No recruiting ${sportLabel(sport)} teams in this radius.',
+                            textAlign: TextAlign.center,
+                          ),
+                        ],
+                      ),
+                    )
+                  else if (court)
+                    for (final o in items.take(4))
+                      Card(
+                        margin: const EdgeInsets.only(bottom: 8),
+                        elevation: 0,
+                        child: ListTile(
+                          leading: TeamCrest('${o['name']}', size: 38),
+                          title: Text(
+                            '${o['name']}',
+                            style: const TextStyle(fontWeight: FontWeight.w700),
+                          ),
+                          subtitle: Text(formatTeamDistance(o['distanceKm'])),
+                          trailing: const StatusPill('OPEN'),
+                          onTap: () => context.push('/games/$sport'),
+                        ),
+                      )
+                  else
+                    for (final item in items.take(4))
+                      TeamDiscoveryCard(
+                        team: item,
+                        onTap: () => Navigator.push(
+                          context,
+                          MaterialPageRoute(
+                            builder: (_) =>
+                                TeamDetailScreen(item['id'].toString()),
+                          ),
+                        ),
+                      ),
+                  OutlinedButton.icon(
+                    onPressed: () => context
+                        .push(court ? '/games/$sport' : '/more/Teams'),
+                    icon: const Icon(Icons.arrow_forward, size: 16),
+                    label: Text(court
+                        ? 'Post court invite'
+                        : goalActionLabel(active['goal'])),
+                  ),
+                ]);
+              }),
               if (!court) Nearby(p, active),
               Remote(
                   '/fixtures',
@@ -333,8 +423,20 @@ class Profile extends ConsumerWidget {
           if (comp['nextActionMessage'] != null)
             Text('${comp['nextActionMessage']}',
                 style: Theme.of(context).textTheme.bodySmall),
+          FilledButton.icon(
+            style: FilledButton.styleFrom(
+              backgroundColor: const Color(0xffc5f542),
+              foregroundColor: const Color(0xff101820),
+            ),
+            onPressed: () => Navigator.push(
+              context,
+              MaterialPageRoute(builder: (_) => const RewardsScreen()),
+            ),
+            icon: const Icon(Icons.local_offer_outlined, size: 17),
+            label: Text('Redeem Coins (₹${(coins ~/ 100) * 10} turf credit)'),
+          ),
           Text(
-              'Coins are non-monetary rewards and never affect competitive rankings.',
+              '100 coins = ₹10 off pilot turf booking (test-mode direct-venue vouchers). Coins never affect competitive rankings.',
               style: Theme.of(context).textTheme.bodySmall),
         ]);
       }),
@@ -342,6 +444,35 @@ class Profile extends ConsumerWidget {
           '/players/${u.userId}/overview',
           (data) => Panel([
                 const TitleText('Sport history'),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 6,
+                  children: [
+                    ActionChip(
+                      avatar: const Icon(Icons.group_outlined, size: 16),
+                      label: Text(
+                        (data['followers'] ?? 0) == 1
+                            ? '1 follower'
+                            : "${data['followers'] ?? 0} followers",
+                      ),
+                      onPressed: () => showConnectionsSheet(
+                        context,
+                        userId: u.userId,
+                        initialTab: 'followers',
+                      ),
+                    ),
+                    ActionChip(
+                      avatar: const Icon(Icons.person_add_alt_1_outlined,
+                          size: 16),
+                      label: Text('${data['followingCount'] ?? 0} following'),
+                      onPressed: () => showConnectionsSheet(
+                        context,
+                        userId: u.userId,
+                        initialTab: 'following',
+                      ),
+                    ),
+                  ],
+                ),
                 if (rows(data['sports']).isEmpty)
                   const Text(
                       'Verified games appear after both sides confirm who played.'),
@@ -384,5 +515,56 @@ class Profile extends ConsumerWidget {
           onPressed: () => ref.read(authProvider.notifier).logout(),
           child: const Text('Sign out'))
     ]);
+  }
+}
+
+class _SportTabPill extends StatelessWidget {
+  final String code;
+  final bool selected;
+  final VoidCallback onTap;
+  const _SportTabPill({
+    required this.code,
+    required this.selected,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    final bg = selected
+        ? (dark ? const Color(0xffc5f542) : const Color(0xff101820))
+        : (dark ? const Color(0xff192531) : Colors.white);
+    final fg = selected
+        ? (dark ? const Color(0xff101820) : Colors.white)
+        : Theme.of(context).colorScheme.onSurface;
+    final border = selected
+        ? bg
+        : (dark ? const Color(0xff374658) : const Color(0xffd9e0e6));
+    return Material(
+      color: bg,
+      shape: StadiumBorder(side: BorderSide(color: border)),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              SportIcon(code, size: 17, color: fg),
+              const SizedBox(width: 7),
+              Text(
+                sportLabel(code),
+                style: TextStyle(
+                  color: fg,
+                  fontSize: 13.5,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
   }
 }

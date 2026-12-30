@@ -131,6 +131,9 @@ public class SocialController {
                   (SELECT COUNT(*) FROM post_comments pc WHERE pc.post_id=p.id AND pc.deleted_at IS NULL) comments,
                   EXISTS(SELECT 1 FROM post_reactions r WHERE r.post_id=p.id AND r.user_id=viewer.uid) liked,
                   mb.user_id IS NOT NULL saved, sf.user_id IS NOT NULL following_author,
+                  CASE WHEN p.team_id IS NULL AND p.club_id IS NULL AND viewer.uid IS NOT NULL
+                       THEN EXISTS(SELECT 1 FROM social_follows fy WHERE fy.user_id=p.author_user_id AND fy.target_id=viewer.uid AND fy.kind='PLAYER')
+                       ELSE FALSE END follows_you,
                   sp.sport IS NOT NULL interested, p.district_id=COALESCE(pp.district_id,pf.district_id) local_post,
                   p.state_code=d.state_code regional,p.author_user_id=viewer.uid mine,
                   EXISTS(SELECT 1 FROM post_reactions pr JOIN posts earlier ON earlier.id=pr.post_id
@@ -177,6 +180,8 @@ public class SocialController {
         p.put("likes",r.getLong("likes"));
         p.put("comments",r.getLong("comments"));
         p.put("following",r.getBoolean("following_author"));
+        p.put("followsYou",r.getBoolean("follows_you"));
+        p.put("mutual",r.getBoolean("following_author") && r.getBoolean("follows_you"));
         for (String key : List.of("mine","saved","liked")) p.put(key,r.getBoolean(key));
         var time = r.getTimestamp("created_at").toInstant();
         p.put("createdAt",time);
@@ -315,13 +320,34 @@ public class SocialController {
                     : jdbc.update("DELETE FROM post_bookmarks WHERE post_id=? AND user_id=?",postId,user);
             case "follow" -> {
                 if (author.equals(user)) throw ApiException.badRequest("SELF_FOLLOW","Choose another player.");
+                if (enabled && "PLAYER".equals(kind) && Boolean.TRUE.equals(jdbc.queryForObject(
+                        "SELECT EXISTS(SELECT 1 FROM user_blocks WHERE (blocker_id=? AND blocked_id=?) OR (blocker_id=? AND blocked_id=?))",
+                        Boolean.class, user, author, author, user))) {
+                    throw ApiException.forbidden("FOLLOW_BLOCKED", "You cannot follow this player.");
+                }
                 yield enabled ? jdbc.update("INSERT IGNORE INTO social_follows(user_id,target_id,kind) VALUES (?,?,?)",user,author,kind)
                         : jdbc.update("DELETE FROM social_follows WHERE user_id=? AND target_id=? AND kind=?",user,author,kind);
             }
             default -> throw ApiException.badRequest("UNKNOWN","Unsupported action");
         };
-        if (changed>0 && enabled && !action.equals("bookmark")) inform(owner,user,postId,action);
-        return Map.of("enabled",enabled,"likes",jdbc.queryForObject("SELECT COUNT(*) FROM post_reactions WHERE post_id=?",Integer.class,postId));
+        boolean followsYou = "PLAYER".equals(kind) && Boolean.TRUE.equals(jdbc.queryForObject(
+                "SELECT EXISTS(SELECT 1 FROM social_follows WHERE user_id=? AND target_id=? AND kind='PLAYER')",
+                Boolean.class, author, user));
+        boolean isFollowing = "follow".equals(action) ? enabled : Boolean.TRUE.equals(jdbc.queryForObject(
+                "SELECT EXISTS(SELECT 1 FROM social_follows WHERE user_id=? AND target_id=? AND kind=?)",
+                Boolean.class, user, author, kind));
+        if (changed>0 && enabled && !action.equals("bookmark")) {
+            if ("follow".equals(action) && followsYou) {
+                inbox.createAndDispatch(owner,"SOCIAL","INFO","Followed you back",
+                        "View your post in Community.","/community?id="+postId,null,"POST",postId,false,clock.instant(),null);
+            } else {
+                inform(owner,user,postId,action);
+            }
+        }
+        int likes = jdbc.queryForObject("SELECT COUNT(*) FROM post_reactions WHERE post_id=?",Integer.class,postId);
+        int followers = jdbc.queryForObject("SELECT COUNT(*) FROM social_follows WHERE kind=? AND target_id=?",Integer.class,kind,author);
+        return Map.of("enabled",enabled,"isFollowing",isFollowing,"followsYou",followsYou,
+                "mutual",isFollowing && followsYou,"followers",followers,"likes",likes);
     }
 
     private void inform(UUID owner, UUID actor, UUID post, String action) {

@@ -377,7 +377,16 @@ function CreateContractForm({
         <label>
           Your team (Admin, Co-admin, or Captain)
           <select name="teamId" required>
-            <Options items={mine.data?.filter((t) => t.canManage && (!activeFmt || t.sportFormatId === activeFmt.id))} />
+            <Options
+              items={mine.data?.filter(
+                (t) =>
+                  t.canManage &&
+                  (!activeFmt ||
+                    (activeFmt.sportId && t.sportId
+                      ? t.sportId === activeFmt.sportId
+                      : t.sportFormatId === activeFmt.id)),
+              )}
+            />
           </select>
         </label>
       )}
@@ -722,7 +731,16 @@ function ContractDetailView({
                       <label>
                         Your team
                         <select name="teamId" required>
-                          <Options items={mine.data?.filter((t) => t.canManage && t.sportFormatId === c.sportFormatId)} />
+                          <Options
+                            items={mine.data?.filter(
+                              (t) =>
+                                t.canManage &&
+                                (t.sportFormatId === c.sportFormatId ||
+                                  (c.sportCode && t.sportCode
+                                    ? t.sportCode === c.sportCode
+                                    : false)),
+                            )}
+                          />
                         </select>
                       </label>
                     )}
