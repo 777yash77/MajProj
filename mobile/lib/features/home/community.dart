@@ -655,8 +655,8 @@ class _PostCard extends StatelessWidget {
                         followBusy ? null : () => onReact('follow', 'following'),
                     style: (p['followsYou'] == true && p['following'] != true)
                         ? TextButton.styleFrom(
-                            backgroundColor: const Color(0xffc5f542),
-                            foregroundColor: const Color(0xff101820),
+                            backgroundColor: const Color(0xffffab98),
+                            foregroundColor: const Color(0xff191621),
                             padding: const EdgeInsets.symmetric(horizontal: 12),
                             minimumSize: const Size(0, 34),
                           )
@@ -837,13 +837,13 @@ class _PostCard extends StatelessWidget {
                                 width: 34,
                                 height: 34,
                                 decoration: const BoxDecoration(
-                                  color: Color(0xffc5f542),
+                                  color: Color(0xffffab98),
                                   shape: BoxShape.circle,
                                 ),
                                 child: const Icon(
                                   Icons.play_arrow,
                                   size: 20,
-                                  color: Color(0xff101820),
+                                  color: Color(0xff191621),
                                 ),
                               ),
                             ],
@@ -1222,7 +1222,7 @@ class _ClipsFeedState extends State<_ClipsFeed>
                               : Icons.bookmark_outline,
                           label: clip['saved'] == true ? 'Saved' : 'Save',
                           color: clip['saved'] == true
-                              ? const Color(0xffc5f542)
+                              ? const Color(0xffffab98)
                               : Colors.white,
                           onTap: () =>
                               widget.onReact(clip, 'bookmark', 'saved'),
@@ -1312,11 +1312,11 @@ class _ClipsFeedState extends State<_ClipsFeed>
                                         clip, 'follow', 'following'),
                                 style: OutlinedButton.styleFrom(
                                   foregroundColor: clip['following'] == true
-                                      ? const Color(0xffc5f542)
+                                      ? const Color(0xffffab98)
                                       : Colors.white,
                                   side: BorderSide(
                                     color: clip['following'] == true
-                                        ? const Color(0xffc5f542)
+                                        ? const Color(0xffffab98)
                                         : Colors.white.withValues(alpha: 0.6),
                                   ),
                                   minimumSize: const Size(0, 30),
@@ -1394,7 +1394,7 @@ class _ClipsFeedState extends State<_ClipsFeed>
                                   child: Text(
                                     '#$tag',
                                     style: const TextStyle(
-                                      color: Color(0xffc5f542),
+                                      color: Color(0xffffab98),
                                       fontWeight: FontWeight.w700,
                                       fontSize: 12,
                                     ),

@@ -1,4 +1,3 @@
-import 'dart:math' as math;
 import 'package:material_ui/material_ui.dart';
 
 /// Centralized PlayGrid Motion Design System tokens for Flutter.
@@ -66,10 +65,7 @@ class RankBadge extends StatefulWidget {
   State<RankBadge> createState() => _RankBadgeState();
 }
 
-class _RankBadgeState extends State<RankBadge>
-    with SingleTickerProviderStateMixin {
-  AnimationController? _ctrl;
-
+class _RankBadgeState extends State<RankBadge> {
   String get _key {
     final up = widget.tier.toUpperCase();
     if (up == 'SILVER' ||
@@ -82,55 +78,17 @@ class _RankBadgeState extends State<RankBadge>
     return 'BRONZE';
   }
 
-  Duration get _period => switch (_key) {
-        'DIAMOND' => const Duration(milliseconds: 2600),
-        'PLATINUM' => const Duration(milliseconds: 3200),
-        'GOLD' => const Duration(milliseconds: 3800),
-        'SILVER' => const Duration(milliseconds: 4600),
-        _ => const Duration(milliseconds: 5400),
-      };
-
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    final disabled = MediaQuery.disableAnimationsOf(context);
-    if (disabled) {
-      _ctrl?.dispose();
-      _ctrl = null;
-    } else if (_ctrl == null) {
-      _ctrl = AnimationController(vsync: this, duration: _period)..repeat();
-    } else if (_ctrl!.duration != _period) {
-      _ctrl!
-        ..duration = _period
-        ..repeat();
-    }
-  }
-
-  @override
-  void dispose() {
-    _ctrl?.dispose();
-    super.dispose();
-  }
-
   @override
   Widget build(BuildContext context) {
-    final dark = widget.onDark || Theme.of(context).brightness == Brightness.dark;
+    final dark =
+        widget.onDark || Theme.of(context).brightness == Brightness.dark;
     final palette = _tierPalettes[_key] ?? _tierPalettes['BRONZE']!;
-    final emblem = RepaintBoundary(
-      child: _ctrl == null
-          ? CustomPaint(
-              size: Size(widget.size * 1.15, widget.size),
-              painter: _EpicTierPainter(key: _key, p: palette, t: 0.25),
-            )
-          : AnimatedBuilder(
-              animation: _ctrl!,
-              builder: (_, __) => CustomPaint(
-                size: Size(widget.size * 1.15, widget.size),
-                painter:
-                    _EpicTierPainter(key: _key, p: palette, t: _ctrl!.value),
-              ),
-            ),
-    );
+    final emblem = Semantics(
+        label: palette.label,
+        child: RepaintBoundary(
+            child: CustomPaint(
+                size: Size(widget.size * 8 / 7, widget.size),
+                painter: _EpicTierPainter(_key, palette))));
     if (!widget.showLabel) return emblem;
     return Row(
       mainAxisSize: MainAxisSize.min,
@@ -269,10 +227,10 @@ const _tierPalettes = <String, _TierPalette>{
   'RELIABLE': _TierPalette(
     label: 'Reliable',
     rimA: Color(0xffa7f3c2),
-    rimB: Color(0xff28613a),
+    rimB: Color(0xffa33034),
     rimC: Color(0xff133820),
     leftA: Color(0xff4fa86c),
-    leftB: Color(0xff28613a),
+    leftB: Color(0xffa33034),
     rightA: Color(0xff1e4d2d),
     rightB: Color(0xff0f2a18),
     coreA: Color(0xff0f2d1a),
@@ -289,212 +247,223 @@ const _tierPalettes = <String, _TierPalette>{
 class _EpicTierPainter extends CustomPainter {
   final String key;
   final _TierPalette p;
-  final double t;
-  const _EpicTierPainter({required this.key, required this.p, required this.t});
-
+  const _EpicTierPainter(this.key, this.p);
+  static const cuts = <String, List<List<Offset>>>{
+    'BRONZE': [
+      [
+        Offset(32, 4),
+        Offset(54, 12),
+        Offset(52, 35),
+        Offset(32, 53),
+        Offset(12, 35),
+        Offset(10, 12)
+      ],
+      [
+        Offset(15, 16),
+        Offset(32, 10),
+        Offset(49, 16),
+        Offset(47, 32),
+        Offset(32, 46),
+        Offset(17, 32)
+      ],
+      [
+        Offset(20, 20),
+        Offset(32, 26),
+        Offset(44, 20),
+        Offset(44, 28),
+        Offset(32, 37),
+        Offset(20, 28)
+      ]
+    ],
+    'SILVER': [
+      [
+        Offset(2, 12),
+        Offset(21, 14),
+        Offset(32, 2),
+        Offset(43, 14),
+        Offset(62, 12),
+        Offset(53, 30),
+        Offset(45, 32),
+        Offset(45, 40),
+        Offset(32, 53),
+        Offset(19, 40),
+        Offset(19, 32),
+        Offset(11, 30)
+      ],
+      [
+        Offset(11, 19),
+        Offset(24, 21),
+        Offset(32, 10),
+        Offset(40, 21),
+        Offset(53, 19),
+        Offset(42, 29),
+        Offset(39, 39),
+        Offset(32, 46),
+        Offset(25, 39),
+        Offset(22, 29)
+      ],
+      [Offset(32, 17), Offset(41, 27), Offset(32, 39), Offset(23, 27)]
+    ],
+    'GOLD': [
+      [
+        Offset(32, 1),
+        Offset(41, 6),
+        Offset(52, 8),
+        Offset(54, 18),
+        Offset(60, 28),
+        Offset(54, 38),
+        Offset(52, 48),
+        Offset(42, 50),
+        Offset(32, 55),
+        Offset(22, 50),
+        Offset(12, 48),
+        Offset(10, 38),
+        Offset(4, 28),
+        Offset(10, 18),
+        Offset(12, 8),
+        Offset(23, 6)
+      ],
+      [
+        Offset(32, 7),
+        Offset(48, 13),
+        Offset(54, 28),
+        Offset(48, 43),
+        Offset(32, 49),
+        Offset(16, 43),
+        Offset(10, 28),
+        Offset(16, 13)
+      ],
+      [
+        Offset(17, 20),
+        Offset(26, 26),
+        Offset(32, 15),
+        Offset(38, 26),
+        Offset(47, 20),
+        Offset(42, 37),
+        Offset(22, 37)
+      ]
+    ],
+    'PLATINUM': [
+      [
+        Offset(32, 1),
+        Offset(43, 14),
+        Offset(59, 6),
+        Offset(54, 23),
+        Offset(62, 30),
+        Offset(48, 37),
+        Offset(49, 50),
+        Offset(38, 46),
+        Offset(32, 55),
+        Offset(26, 46),
+        Offset(15, 50),
+        Offset(16, 37),
+        Offset(2, 30),
+        Offset(10, 23),
+        Offset(5, 6),
+        Offset(21, 14)
+      ],
+      [
+        Offset(32, 9),
+        Offset(41, 21),
+        Offset(51, 16),
+        Offset(46, 28),
+        Offset(53, 30),
+        Offset(42, 34),
+        Offset(40, 42),
+        Offset(32, 47),
+        Offset(24, 42),
+        Offset(22, 34),
+        Offset(11, 30),
+        Offset(18, 28),
+        Offset(13, 16),
+        Offset(23, 21)
+      ],
+      [
+        Offset(32, 15),
+        Offset(35, 25),
+        Offset(44, 28),
+        Offset(35, 31),
+        Offset(32, 41),
+        Offset(29, 31),
+        Offset(20, 28),
+        Offset(29, 25)
+      ]
+    ],
+    'DIAMOND': [
+      [
+        Offset(1, 19),
+        Offset(13, 4),
+        Offset(26, 7),
+        Offset(32, 1),
+        Offset(38, 7),
+        Offset(51, 4),
+        Offset(63, 19),
+        Offset(55, 35),
+        Offset(47, 35),
+        Offset(32, 55),
+        Offset(17, 35),
+        Offset(9, 35)
+      ],
+      [
+        Offset(7, 20),
+        Offset(16, 11),
+        Offset(25, 14),
+        Offset(32, 8),
+        Offset(39, 14),
+        Offset(48, 11),
+        Offset(57, 20),
+        Offset(50, 29),
+        Offset(45, 28),
+        Offset(32, 48),
+        Offset(19, 28),
+        Offset(14, 29)
+      ],
+      [
+        Offset(15, 21),
+        Offset(23, 15),
+        Offset(32, 19),
+        Offset(41, 15),
+        Offset(49, 21),
+        Offset(32, 42)
+      ]
+    ],
+  };
   @override
   void paint(Canvas canvas, Size size) {
-    final sx = size.width / 64.0;
-    final sy = size.height / 56.0;
+    final parts = cuts[key] ?? cuts['SILVER']!;
     canvas.save();
-    canvas.scale(sx, sy);
-
-    final wave = 0.5 + 0.5 * math.sin(t * math.pi * 2);
-    // Subtle micro-levitation for Gold / Platinum / Diamond crests
-    final floatOffset = switch (key) {
-      'DIAMOND' => -2.4 * wave,
-      'PLATINUM' => -1.8 * wave,
-      'GOLD' => -1.3 * wave,
-      _ => 0.0,
-    };
-    canvas.translate(0, floatOffset);
-    // Breathing ambient halo (harmonic sine easing)
-    final auraPaint = Paint()
-      ..shader = RadialGradient(
-        colors: [
-          p.glow.withValues(alpha: 0.26 + 0.5 * wave),
-          const Color(0x00000000),
-        ],
-      ).createShader(
-          Rect.fromCircle(center: const Offset(32, 28), radius: 27 + 5 * wave));
-    canvas.drawCircle(const Offset(32, 28), 27 + 5 * wave, auraPaint);
-
-    LinearGradient grad(Color a, Color b, [Color? c]) => LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: c == null ? [a, b] : [a, b, c],
-        );
-
-    final rimPaint = Paint()
-      ..shader = grad(p.rimA, p.rimB, p.rimC)
-          .createShader(const Rect.fromLTWH(10, 4, 44, 48));
-    final leftPaint = Paint()
-      ..shader = grad(p.leftA, p.leftB)
-          .createShader(const Rect.fromLTWH(12, 6, 22, 46));
-    final rightPaint = Paint()
-      ..shader = grad(p.rightA, p.rightB)
-          .createShader(const Rect.fromLTWH(32, 6, 22, 46));
-    final corePaint = Paint()
-      ..shader = RadialGradient(
-        center: const Alignment(0, -0.35),
-        radius: 0.85,
-        colors: [p.coreA, p.coreB],
-      ).createShader(const Rect.fromLTWH(18, 12, 28, 34));
-    final iconPaint = Paint()
-      ..shader = grad(p.iconA, p.iconB)
-          .createShader(const Rect.fromLTWH(20, 14, 24, 28));
-    final gemPaint = Paint()
-      ..shader = RadialGradient(colors: [p.gemA, p.gemB])
-          .createShader(const Rect.fromLTWH(26, 20, 12, 16));
-    final strokeDark = Paint()
+    canvas.scale(size.width / 64, size.height / 56);
+    final metal = Paint()
+      ..shader = LinearGradient(
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+              colors: [p.rimA, p.rimB, Colors.white, p.rimB, p.rimC],
+              stops: const [0, .33, .47, .55, 1])
+          .createShader(const Rect.fromLTWH(0, 0, 64, 56));
+    final edge = Paint()
+      ..color = const Color(0xff292238)
       ..style = PaintingStyle.stroke
-      ..strokeWidth = 1.4
-      ..color = p.rimC;
-
-    Path poly(List<Offset> pts) {
-      final path = Path()..moveTo(pts.first.dx, pts.first.dy);
-      for (final pt in pts.skip(1)) {
-        path.lineTo(pt.dx, pt.dy);
-      }
-      return path..close();
+      ..strokeWidth = 1.5
+      ..strokeJoin = StrokeJoin.round;
+    for (var i = 0; i < 3; i++) {
+      final path = Path()..addPolygon(parts[i], true);
+      canvas.drawPath(path, i == 1 ? (Paint()..color = p.coreB) : metal);
+      if (i == 0) canvas.drawPath(path, edge);
     }
-
-    // Outer Wings / Flanges
-    if (key == 'SILVER') {
-      canvas.drawPath(poly([const Offset(13, 18), const Offset(3, 13), const Offset(8, 27), const Offset(16, 30)]), leftPaint);
-      canvas.drawPath(poly([const Offset(51, 18), const Offset(61, 13), const Offset(56, 27), const Offset(48, 30)]), rightPaint);
-    } else if (key == 'GOLD' || key == 'PLATINUM' || key == 'DIAMOND') {
-      canvas.drawPath(poly([const Offset(14, 13), const Offset(2, 6), const Offset(6, 20), const Offset(15, 22)]), rimPaint);
-      canvas.drawPath(poly([const Offset(14, 21), const Offset(4, 22), const Offset(10, 34), const Offset(19, 34)]), leftPaint);
-      canvas.drawPath(poly([const Offset(50, 13), const Offset(62, 6), const Offset(58, 20), const Offset(49, 22)]), rimPaint);
-      canvas.drawPath(poly([const Offset(50, 21), const Offset(60, 22), const Offset(54, 34), const Offset(45, 34)]), rightPaint);
-      if (key == 'DIAMOND') {
-        final floatY = -2.6 * wave;
-        canvas.save();
-        canvas.translate(0, floatY);
-        canvas.drawPath(
-            poly([const Offset(32, 0), const Offset(36, 5), const Offset(32, 10), const Offset(28, 5)]),
-            gemPaint);
-        canvas.restore();
-      } else {
-        canvas.drawPath(poly([const Offset(26, 9), const Offset(32, 1), const Offset(38, 9)]), rimPaint);
-      }
-    }
-
-    // Sculpted Shield + 3D Split Bevels
-    final shield = poly([
-      const Offset(32, 6),
-      const Offset(51, 12.5),
-      const Offset(48, 37.5),
-      const Offset(32, 51),
-      const Offset(16, 37.5),
-      const Offset(13, 12.5),
-    ]);
-    canvas.drawPath(shield, rimPaint);
-    canvas.drawPath(shield, strokeDark);
-    canvas.drawPath(poly([const Offset(32, 7.5), const Offset(14.5, 13), const Offset(17.5, 37), const Offset(32, 49.5)]), leftPaint);
-    canvas.drawPath(poly([const Offset(32, 7.5), const Offset(49.5, 13), const Offset(46.5, 37), const Offset(32, 49.5)]), rightPaint);
-
-    // Recessed Obsidian Core
-    final core = poly([
-      const Offset(32, 12),
-      const Offset(45, 16.5),
-      const Offset(42.5, 35.5),
-      const Offset(32, 45.5),
-      const Offset(21.5, 35.5),
-      const Offset(19, 16.5),
-    ]);
-    canvas.drawPath(core, corePaint);
-    canvas.drawPath(
-      core,
-      Paint()
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 1.1
-        ..color = p.rimA.withValues(alpha: 0.72),
-    );
-
-    // Tier Signature Icon
-    if (key == 'BRONZE') {
-      canvas.drawPath(poly([const Offset(22, 25), const Offset(32, 19), const Offset(42, 25), const Offset(40, 30), const Offset(32, 25), const Offset(24, 30)]), iconPaint);
-      canvas.drawPath(poly([const Offset(25, 33), const Offset(32, 29), const Offset(39, 33), const Offset(32, 39)]), iconPaint);
-    } else if (key == 'SILVER') {
-      canvas.drawPath(poly([const Offset(21, 23), const Offset(32, 16), const Offset(43, 23), const Offset(41, 27.5), const Offset(32, 21.5), const Offset(23, 27.5)]), iconPaint);
-      canvas.drawPath(poly([const Offset(23, 30.5), const Offset(32, 24.5), const Offset(41, 30.5), const Offset(32, 40.5)]), iconPaint);
-    } else if (key == 'GOLD') {
-      canvas.drawPath(poly([const Offset(21, 22), const Offset(26, 26.5), const Offset(32, 16), const Offset(38, 26.5), const Offset(43, 22), const Offset(40.5, 33.5), const Offset(23.5, 33.5)]), iconPaint);
-      canvas.drawRRect(RRect.fromRectAndRadius(const Rect.fromLTWH(24.5, 35.2, 15, 2.5), const Radius.circular(1.2)), rimPaint);
-      canvas.drawPath(poly([const Offset(32, 25.5), const Offset(35, 29.5), const Offset(32, 33), const Offset(29, 29.5)]), gemPaint);
-    } else if (key == 'PLATINUM') {
+    if (key == 'DIAMOND')
       canvas.drawPath(
-        poly([
-          const Offset(32, 14), const Offset(35.2, 24.5), const Offset(44.5, 20.5),
-          const Offset(38, 28.5), const Offset(45.5, 32.5), const Offset(36.5, 34),
-          const Offset(32, 43), const Offset(27.5, 34), const Offset(18.5, 32.5),
-          const Offset(26, 28.5), const Offset(19.5, 20.5), const Offset(28.8, 24.5),
-        ]),
-        iconPaint,
-      );
-      canvas.drawPath(poly([const Offset(32, 23), const Offset(36.5, 29), const Offset(32, 35), const Offset(27.5, 29)]), gemPaint);
-    } else if (key == 'DIAMOND') {
-      canvas.drawPath(poly([const Offset(21, 24), const Offset(27, 16.5), const Offset(37, 16.5), const Offset(43, 24), const Offset(32, 41.5)]), iconPaint);
-      canvas.drawPath(poly([const Offset(27, 16.5), const Offset(32, 24), const Offset(37, 16.5)]), Paint()..color = const Color(0xd9ffffff));
-      canvas.drawPath(poly([const Offset(26, 24), const Offset(32, 31.5), const Offset(38, 24)]), Paint()..color = p.gemB.withValues(alpha: 0.45));
-    } else {
-      canvas.drawPath(poly([const Offset(24, 29), const Offset(29.5, 34.5), const Offset(40, 22), const Offset(42, 24.5), const Offset(29.5, 39), const Offset(21.5, 31.5)]), iconPaint);
-    }
-
-    // Animated Clipped Sheen Sweep
-    if (t < 0.48) {
-      final prog = t / 0.48;
-      final sxPos = -14 + prog * 90;
-      canvas.save();
-      canvas.clipPath(shield);
-      canvas.drawPath(
-        poly([
-          Offset(sxPos, 0),
-          Offset(sxPos + 14, 0),
-          Offset(sxPos - 2, 56),
-          Offset(sxPos - 16, 56),
-        ]),
-        Paint()
-          ..shader = const LinearGradient(
-            colors: [Color(0x00ffffff), Color(0xb8ffffff), Color(0x00ffffff)],
-          ).createShader(Rect.fromLTWH(sxPos - 16, 0, 30, 56)),
-      );
-      canvas.restore();
-    }
-
-    // Twinkling Sparkle Flares (Gold / Platinum / Diamond)
-    if (key == 'GOLD' || key == 'PLATINUM' || key == 'DIAMOND') {
-      void drawSpark(Offset c, double phase) {
-        final s = 0.5 + 0.5 * math.sin(phase * math.pi * 2);
-        if (s < 0.35) return;
-        final r = 4.2 * s;
-        canvas.drawPath(
-          poly([
-            Offset(c.dx, c.dy - r),
-            Offset(c.dx + r * 0.28, c.dy - r * 0.28),
-            Offset(c.dx + r, c.dy),
-            Offset(c.dx + r * 0.28, c.dy + r * 0.28),
-            Offset(c.dx, c.dy + r),
-            Offset(c.dx - r * 0.28, c.dy + r * 0.28),
-            Offset(c.dx - r, c.dy),
-            Offset(c.dx - r * 0.28, c.dy - r * 0.28),
-          ]),
-          Paint()..color = const Color(0xffffffff).withValues(alpha: s),
-        );
-      }
-      drawSpark(const Offset(47, 17), t);
-      if (key == 'PLATINUM' || key == 'DIAMOND') {
-        drawSpark(const Offset(17, 34), (t + 0.45) % 1.0);
-      }
-    }
+          Path()
+            ..moveTo(15, 21)
+            ..lineTo(49, 21)
+            ..moveTo(23, 15)
+            ..lineTo(32, 42)
+            ..lineTo(41, 15),
+          edge);
     canvas.restore();
   }
 
   @override
-  bool shouldRepaint(_EpicTierPainter old) =>
-      old.t != t || old.key != key || old.p != p;
+  bool shouldRepaint(_EpicTierPainter old) => old.key != key || old.p != p;
 }
 
 /// Lightweight layout-matched skeleton placeholder (zero heavy shimmer loops on low-RAM Android).
@@ -548,7 +517,14 @@ class MatchProgressBar extends StatelessWidget {
   Widget build(BuildContext context) {
     final active = _stage(status);
     if (active < 0) return const SizedBox.shrink();
-    const labels = ['Agreed', 'Venue', 'Lineup', 'Check-in', 'Live', 'Verified'];
+    const labels = [
+      'Agreed',
+      'Venue',
+      'Lineup',
+      'Check-in',
+      'Live',
+      'Verified'
+    ];
     final cs = Theme.of(context).colorScheme;
     return Row(
       children: List.generate(labels.length, (i) {
@@ -559,13 +535,14 @@ class MatchProgressBar extends StatelessWidget {
             child: Column(
               children: [
                 AnimatedContainer(
-                  duration: PlayGridMotion.resolve(context, PlayGridMotion.base),
+                  duration:
+                      PlayGridMotion.resolve(context, PlayGridMotion.base),
                   height: 6,
                   decoration: BoxDecoration(
                     color: i == active && active < 5
-                        ? const Color(0xffc5f542)
+                        ? const Color(0xffffab98)
                         : done
-                            ? const Color(0xff28613a)
+                            ? const Color(0xffa33034)
                             : cs.outlineVariant,
                     borderRadius: BorderRadius.circular(999),
                   ),

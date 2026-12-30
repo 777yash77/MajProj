@@ -31,41 +31,37 @@ class _Shell extends ConsumerState<ShellScreen> {
     final owner = u.hasRole('VENUE_OWNER') || u.hasRole('VENUE_STAFF');
     final security = u.canAccessVenueGuard;
     return Scaffold(
-        appBar: AppBar(
-            title: const PlayGridLogo(size: 30),
-            actions: [
-              if (owner)
-                IconButton(
-                    tooltip: 'Venue operations',
-                    icon: const Icon(Icons.business_outlined),
-                    onPressed: () => Navigator.push(context,
-                        MaterialPageRoute(builder: (_) => const Desk()))),
-              IconButton(
-                  tooltip: 'Contracts',
-                  icon: const Icon(Icons.handshake_outlined),
-                  onPressed: () => Navigator.push(
-                      context,
-                      MaterialPageRoute(
-                          builder: (_) => const ContractsScreen()))),
-              IconButton(
-                  tooltip: 'Notifications',
-                  icon: const Icon(Icons.notifications_outlined),
-                  onPressed: () => context.push('/notifications')),
-              if (security)
-                IconButton(
-                    tooltip: 'VenueGuard',
-                    icon: const Icon(Icons.shield_outlined),
-                    onPressed: () => context.push('/owner/monitoring')),
-              IconButton(
-                  tooltip: 'Switch theme',
-                  icon: const Icon(Icons.contrast),
-                  onPressed: () {
-                    final next = !ref.read(themeMode);
-                    ref.read(themeMode.notifier).state = next;
-                    const FlutterSecureStorage()
-                        .write(key: 'theme', value: next ? 'dark' : 'light');
-                  })
-            ]),
+        appBar: AppBar(title: const PlayGridLogo(size: 30), actions: [
+          if (owner)
+            IconButton(
+                tooltip: 'Venue operations',
+                icon: const Icon(Icons.business_outlined),
+                onPressed: () => Navigator.push(
+                    context, MaterialPageRoute(builder: (_) => const Desk()))),
+          IconButton(
+              tooltip: 'Contracts',
+              icon: const Icon(Icons.handshake_outlined),
+              onPressed: () => Navigator.push(context,
+                  MaterialPageRoute(builder: (_) => const ContractsScreen()))),
+          IconButton(
+              tooltip: 'Notifications',
+              icon: const Icon(Icons.notifications_outlined),
+              onPressed: () => context.push('/notifications')),
+          if (security)
+            IconButton(
+                tooltip: 'VenueGuard',
+                icon: const Icon(Icons.shield_outlined),
+                onPressed: () => context.push('/owner/monitoring')),
+          IconButton(
+              tooltip: 'Switch theme',
+              icon: const Icon(Icons.contrast),
+              onPressed: () {
+                final next = !ref.read(themeMode);
+                ref.read(themeMode.notifier).state = next;
+                const FlutterSecureStorage()
+                    .write(key: 'theme', value: next ? 'dark' : 'light');
+              })
+        ]),
         body: SafeArea(
             child: switch (index) {
           0 => const Home(),
@@ -120,7 +116,7 @@ class _Home extends ConsumerState<Home> {
                   child: Container(
                       padding: const EdgeInsets.all(18),
                       decoration: BoxDecoration(
-                          color: Color(0xff101820),
+                          color: Color(0xff191621),
                           image: DecorationImage(
                               image: ResizeImage(
                                   AssetImage('assets/$sport.webp'),
@@ -139,14 +135,14 @@ class _Home extends ConsumerState<Home> {
                                     fontWeight: FontWeight.w900)),
                             const Text('YOUR GAME.',
                                 style: TextStyle(
-                                    color: Color(0xffc5f542),
+                                    color: Color(0xffffab98),
                                     fontStyle: FontStyle.italic,
                                     fontSize: 30,
                                     fontWeight: FontWeight.w900)),
                             FilledButton.icon(
                                 style: FilledButton.styleFrom(
-                                    backgroundColor: const Color(0xffc5f542),
-                                    foregroundColor: const Color(0xff101820)),
+                                    backgroundColor: const Color(0xffffab98),
+                                    foregroundColor: const Color(0xff191621)),
                                 onPressed: () => context.push('/games/$sport'),
                                 icon: const Icon(Icons.bolt),
                                 label: const Text('Play Now'))
@@ -162,7 +158,8 @@ class _Home extends ConsumerState<Home> {
                         child: _SportTabPill(
                           code: '${s['code']}',
                           selected: sport == s['code'],
-                          onTap: () => setState(() => selected = '${s['code']}'),
+                          onTap: () =>
+                              setState(() => selected = '${s['code']}'),
                         ),
                       ),
                   ],
@@ -197,8 +194,7 @@ class _Home extends ConsumerState<Home> {
               Remote(
                   court
                       ? '/courts/players?sport=$sport'
-                      : '/discovery/teams?sport=$sport&open=true',
-                  (data) {
+                      : '/discovery/teams?sport=$sport&open=true', (data) {
                 final items = rows(data);
                 final radius = active['radiusKm'] ?? p['radiusKm'];
                 final goalText = goalLabel(active['goal']);
@@ -244,8 +240,8 @@ class _Home extends ConsumerState<Home> {
                         border: Border.all(
                             color:
                                 Theme.of(context).brightness == Brightness.dark
-                                    ? const Color(0xff374658)
-                                    : const Color(0xffd9e0e6)),
+                                    ? const Color(0xff50455f)
+                                    : const Color(0xffe3dad5)),
                       ),
                       child: Column(
                         spacing: 8,
@@ -289,8 +285,8 @@ class _Home extends ConsumerState<Home> {
                         ),
                       ),
                   OutlinedButton.icon(
-                    onPressed: () => context
-                        .push(court ? '/games/$sport' : '/more/Teams'),
+                    onPressed: () =>
+                        context.push(court ? '/games/$sport' : '/more/Teams'),
                     icon: const Icon(Icons.arrow_forward, size: 16),
                     label: Text(court
                         ? 'Post court invite'
@@ -355,6 +351,18 @@ class Profile extends ConsumerWidget {
                     ),
                   ),
                 Text(p['bio'] ?? ''),
+                if (p['styleOptions'] is List)
+                  PlayingStyles(
+                    options: List<String>.from(p['styleOptions']),
+                    saved: List<String>.from(p['styles'] ?? []),
+                    onSave: (styles) async {
+                      await ref
+                          .read(apiClientProvider)
+                          .put('/me/profile/styles', styles);
+                      if (context.mounted)
+                        ref.invalidate(resources('/players/${u.userId}'));
+                    },
+                  ),
                 Text("${p['sportsCsv']} · ${p['positionsCsv']}"),
                 Text((p['activeTeams'] as List).join(' · ')),
                 Text(p['stats'] == null
@@ -425,18 +433,18 @@ class Profile extends ConsumerWidget {
                 style: Theme.of(context).textTheme.bodySmall),
           FilledButton.icon(
             style: FilledButton.styleFrom(
-              backgroundColor: const Color(0xffc5f542),
-              foregroundColor: const Color(0xff101820),
+              backgroundColor: const Color(0xffffab98),
+              foregroundColor: const Color(0xff191621),
             ),
             onPressed: () => Navigator.push(
               context,
               MaterialPageRoute(builder: (_) => const RewardsScreen()),
             ),
             icon: const Icon(Icons.local_offer_outlined, size: 17),
-            label: Text('Redeem Coins (₹${(coins ~/ 100) * 10} turf credit)'),
+            label: Text('Rewards and coin history'),
           ),
           Text(
-              '100 coins = ₹10 off pilot turf booking (test-mode direct-venue vouchers). Coins never affect competitive rankings.',
+              'PlayGrid Coins have no cash value and never affect competitive rankings.',
               style: Theme.of(context).textTheme.bodySmall),
         ]);
       }),
@@ -462,8 +470,8 @@ class Profile extends ConsumerWidget {
                       ),
                     ),
                     ActionChip(
-                      avatar: const Icon(Icons.person_add_alt_1_outlined,
-                          size: 16),
+                      avatar:
+                          const Icon(Icons.person_add_alt_1_outlined, size: 16),
                       label: Text('${data['followingCount'] ?? 0} following'),
                       onPressed: () => showConnectionsSheet(
                         context,
@@ -532,14 +540,14 @@ class _SportTabPill extends StatelessWidget {
   Widget build(BuildContext context) {
     final dark = Theme.of(context).brightness == Brightness.dark;
     final bg = selected
-        ? (dark ? const Color(0xffc5f542) : const Color(0xff101820))
-        : (dark ? const Color(0xff192531) : Colors.white);
+        ? (dark ? const Color(0xffffab98) : const Color(0xff191621))
+        : (dark ? const Color(0xff30283d) : Colors.white);
     final fg = selected
-        ? (dark ? const Color(0xff101820) : Colors.white)
+        ? (dark ? const Color(0xff191621) : Colors.white)
         : Theme.of(context).colorScheme.onSurface;
     final border = selected
         ? bg
-        : (dark ? const Color(0xff374658) : const Color(0xffd9e0e6));
+        : (dark ? const Color(0xff50455f) : const Color(0xffe3dad5));
     return Material(
       color: bg,
       shape: StadiumBorder(side: BorderSide(color: border)),
@@ -566,5 +574,88 @@ class _SportTabPill extends StatelessWidget {
         ),
       ),
     );
+  }
+}
+
+class PlayingStyles extends StatefulWidget {
+  final List<String> options;
+  final List<String> saved;
+  final Future<void> Function(List<String>) onSave;
+  const PlayingStyles(
+      {super.key,
+      required this.options,
+      required this.saved,
+      required this.onSave});
+  @override
+  State<PlayingStyles> createState() => _PlayingStylesState();
+}
+
+class _PlayingStylesState extends State<PlayingStyles> {
+  List<String>? draft;
+  bool busy = false;
+  String? error;
+  Future<void> save() async {
+    setState(() {
+      busy = true;
+      error = null;
+    });
+    try {
+      await widget.onSave(List.unmodifiable(draft!));
+      if (mounted) setState(() => draft = null);
+    } catch (e) {
+      if (mounted) setState(() => error = errorText(e));
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final values = draft ?? widget.saved;
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      const TitleText('Playing style'),
+      if (values.isNotEmpty)
+        Text('Primary · ${values.first}',
+            style: Theme.of(context).textTheme.titleMedium),
+      if (values.length > 1) Text(values.skip(1).join(' · ')),
+      if (draft == null)
+        TextButton(
+            onPressed: () => setState(() => draft = [...widget.saved]),
+            child: const Text('Edit playing style'))
+      else ...[
+        const Text(
+            'Choose your main style first, then up to two more. These labels have no effect on ranking.'),
+        Wrap(spacing: 6, children: [
+          for (final name in widget.options)
+            FilterChip(
+                label: Text(name),
+                selected: values.contains(name),
+                onSelected:
+                    busy || (!values.contains(name) && values.length >= 3)
+                        ? null
+                        : (selected) => setState(() {
+                              if (selected) {
+                                values.add(name);
+                              } else {
+                                values.remove(name);
+                              }
+                            })),
+        ]),
+        if (error != null) Semantics(liveRegion: true, child: Text(error!)),
+        Wrap(children: [
+          FilledButton(
+              onPressed: busy ? null : save,
+              child: Text(busy ? 'Saving…' : 'Save style')),
+          TextButton(
+              onPressed: busy
+                  ? null
+                  : () => setState(() {
+                        draft = null;
+                        error = null;
+                      }),
+              child: const Text('Cancel'))
+        ]),
+      ]
+    ]);
   }
 }

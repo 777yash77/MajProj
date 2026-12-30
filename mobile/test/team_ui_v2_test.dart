@@ -10,6 +10,7 @@ import 'package:playgrid_mobile/core/motion.dart';
 import 'package:playgrid_mobile/core/widgets.dart';
 import 'package:playgrid_mobile/features/auth/auth_provider.dart';
 import 'package:playgrid_mobile/features/home/club.dart';
+import 'package:playgrid_mobile/features/home/team_albums.dart';
 import 'package:playgrid_mobile/features/home/community.dart';
 import 'package:playgrid_mobile/features/home/rewards_screen.dart';
 import 'package:playgrid_mobile/main.dart';
@@ -111,7 +112,8 @@ void main() {
     });
   }
 
-  test('formatTeamDistance, sportLabel and goalActionLabel produce human copy', () {
+  test('formatTeamDistance, sportLabel and goalActionLabel produce human copy',
+      () {
     expect(formatTeamDistance(0.0), 'Same district');
     expect(formatTeamDistance(0.4), 'Same district');
     expect(formatTeamDistance(39.93), '~40 km away');
@@ -203,14 +205,41 @@ void main() {
             key.currentContext!.findRenderObject() as RenderRepaintBoundary;
         await tester.runAsync(() async {
           final image = await boundary.toImage(pixelRatio: 1);
-          final bytes =
-              await image.toByteData(format: ui.ImageByteFormat.png);
+          final bytes = await image.toByteData(format: ui.ImageByteFormat.png);
           await File('$output/mobile-discovery-${dark ? 'dark' : 'light'}.png')
               .writeAsBytes(bytes!.buffer.asUint8List());
           image.dispose();
         });
       }
     }
+  });
+
+  testWidgets(
+      'Album visibility labels, featured filtering and read-only controls',
+      (tester) async {
+    const path = '/teams/t/albums';
+    await tester.pumpWidget(ProviderScope(overrides: [
+      authProvider.overrideWith((_) => _FakeAuth()),
+      resources('$path?offset=0').overrideWith((_) async => [
+            {
+              'id': 'photo',
+              'album': 'Training',
+              'caption': 'Evening drills',
+              'membersOnly': true,
+              'featured': false,
+              'createdAt': '2026-12-29T13:45:00Z'
+            }
+          ]),
+      photoBytes('$path/photo?thumb=true')
+          .overrideWith((_) async => throw StateError('offline')),
+    ], child: const MaterialApp(home: TeamAlbums('t', manage: false))));
+    await tester.pumpAndSettle();
+    expect(find.text('Training · Members only'), findsOneWidget);
+    expect(find.text('Retry photo'), findsOneWidget);
+    expect(find.text('Set cover'), findsNothing);
+    await tester.tap(find.text('Featured'));
+    await tester.pumpAndSettle();
+    expect(find.text('No matching photos on this page.'), findsOneWidget);
   });
 
   testWidgets('TeamDetailScreen tabs and Manage plan sort work at 360px',
@@ -270,7 +299,7 @@ void main() {
       resources('/sports/formats').overrideWith((_) async => [
             {'id': 'sf-1', 'code': 'FOOTBALL_5V5', 'name': 'Football 5v5'}
           ]),
-      resources('/standings').overrideWith((_) async => [
+      resources('/standings?teamId=team-1').overrideWith((_) async => [
             {'teamId': 'team-1', 'rank': 2, 'tier': 'GOLD'}
           ]),
       resources('/fixtures').overrideWith((_) async => []),
@@ -347,7 +376,8 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 650));
     expect(tester.takeException(), isNull);
-    expect(find.text('Profile & branding', skipOffstage: false), findsOneWidget);
+    expect(
+        find.text('Profile & branding', skipOffstage: false), findsOneWidget);
   });
 
   testWidgets('Epic Bronze-to-Diamond RankBadge showcase renders cleanly',
@@ -401,8 +431,7 @@ void main() {
             key.currentContext!.findRenderObject() as RenderRepaintBoundary;
         await tester.runAsync(() async {
           final image = await boundary.toImage(pixelRatio: 1);
-          final bytes =
-              await image.toByteData(format: ui.ImageByteFormat.png);
+          final bytes = await image.toByteData(format: ui.ImageByteFormat.png);
           await File('$output/mobile-tiers-${dark ? 'dark' : 'light'}.png')
               .writeAsBytes(bytes!.buffer.asUint8List());
           image.dispose();
@@ -422,7 +451,10 @@ void main() {
       'xpTotal': 80,
       'level': 1,
       'nextLevelXp': 100,
-      'completion': {'percentage': 65, 'nextActionMessage': 'Add availability.'},
+      'completion': {
+        'percentage': 65,
+        'nextActionMessage': 'Add availability.'
+      },
       'voucherCatalog': [
         {
           'code': 'TURF_10',

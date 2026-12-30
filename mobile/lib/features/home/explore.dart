@@ -7,6 +7,7 @@ import 'community.dart';
 import 'club.dart';
 import '../owner/review.dart';
 import 'messages.dart';
+import 'leaderboard.dart';
 
 class Explore extends StatelessWidget {
   final String section;
@@ -21,14 +22,7 @@ class Explore extends StatelessWidget {
         'Messages' => const Messages(),
         'Feed' => const Community(),
         'Bookings' => Feed('/bookings/mine', (b) => Reservation(b)),
-        'Rankings' => Feed(
-            '/standings',
-            (r) => Panel([
-                  TitleText("#${r['rank']} · ${r['teamName']}"),
-                  Text(
-                      "${r['tier']} · ${r['eloRating']} Elo · ${r['provisional'] ? 'Provisional' : 'Ranked'}"),
-                  Text("${r['wins']} W · ${r['draws']} D · ${r['losses']} L")
-                ])),
+        'Rankings' => const ArenaBoard(),
         _ => Feed(
             '/fixtures',
             (f) => Panel([

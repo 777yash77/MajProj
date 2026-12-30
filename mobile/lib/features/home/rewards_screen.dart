@@ -31,8 +31,8 @@ class _RewardsScreenState extends ConsumerState<RewardsScreen> {
               child: const Text('Cancel')),
           FilledButton(
               style: FilledButton.styleFrom(
-                backgroundColor: const Color(0xffc5f542),
-                foregroundColor: const Color(0xff101820),
+                backgroundColor: const Color(0xffffab98),
+                foregroundColor: const Color(0xff191621),
               ),
               onPressed: () => Navigator.pop(ctx, true),
               child: const Text('Confirm redeem')),
@@ -110,7 +110,6 @@ class _RewardsScreenState extends ConsumerState<RewardsScreen> {
           final xp = (r['xpTotal'] as num?)?.toInt() ?? 0;
           final lvl = (r['level'] as num?)?.toInt() ?? 1;
           final nextXp = (r['nextLevelXp'] as num?)?.toInt() ?? 100;
-          final rupeeWorth = (bal ~/ 100) * 10;
           final voucherCatalog = rows(r['voucherCatalog'] ?? []);
           final vouchers = rows(r['vouchers'] ?? []);
           final activeCount =
@@ -178,7 +177,7 @@ class _RewardsScreenState extends ConsumerState<RewardsScreen> {
                     ],
                   ),
                   Text(
-                    '100 coins = ₹10 off pilot turf booking (test-mode direct-venue vouchers). Up to ₹$rupeeWorth available · $activeCount active.',
+                    'Simulation only · $activeCount active. No real booking discount or cash value.',
                     style: TextStyle(fontSize: 12, color: muted),
                   ),
                 ]),
@@ -259,9 +258,9 @@ class _RewardsScreenState extends ConsumerState<RewardsScreen> {
                                 style: affordable
                                     ? FilledButton.styleFrom(
                                         backgroundColor:
-                                            const Color(0xffc5f542),
+                                            const Color(0xffffab98),
                                         foregroundColor:
-                                            const Color(0xff101820),
+                                            const Color(0xff191621),
                                       )
                                     : null,
                                 onPressed: (affordable && !busy)
@@ -512,7 +511,7 @@ class _VoucherCelebrationDialogState extends State<_VoucherCelebrationDialog>
               decoration: BoxDecoration(
                 borderRadius: BorderRadius.circular(10),
                 border: Border.all(
-                  color: const Color(0xff28613a),
+                  color: const Color(0xffa33034),
                   width: 1.4,
                 ),
               ),
@@ -541,8 +540,8 @@ class _VoucherCelebrationDialogState extends State<_VoucherCelebrationDialog>
                 ),
                 FilledButton(
                   style: FilledButton.styleFrom(
-                    backgroundColor: const Color(0xffc5f542),
-                    foregroundColor: const Color(0xff101820),
+                    backgroundColor: const Color(0xffffab98),
+                    foregroundColor: const Color(0xff191621),
                   ),
                   onPressed: () => Navigator.pop(context),
                   child: const Text('Done'),
@@ -576,9 +575,9 @@ class _BurstBadge extends StatelessWidget {
             height: 58,
             decoration: const BoxDecoration(
               shape: BoxShape.circle,
-              color: Color(0xffc5f542),
+              color: Color(0xffffab98),
             ),
-            child: const Icon(Icons.check, size: 30, color: Color(0xff101820)),
+            child: const Icon(Icons.check, size: 30, color: Color(0xff191621)),
           ),
         ),
       ],
@@ -594,7 +593,7 @@ class _BurstPainter extends CustomPainter {
     final c = Offset(size.width / 2, size.height / 2);
     final opacity = t < 0.35 ? t / 0.35 : (1 - (t - 0.35) / 0.65).clamp(0.0, 1.0);
     final paint = Paint()
-      ..color = const Color(0xffc5f542).withValues(alpha: opacity)
+      ..color = const Color(0xffffab98).withValues(alpha: opacity)
       ..strokeWidth = 3.2
       ..strokeCap = StrokeCap.round;
     final r1 = 22 + 16 * t;

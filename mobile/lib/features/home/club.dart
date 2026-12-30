@@ -5,6 +5,7 @@ import '../../core/widgets.dart';
 import '../../core/motion.dart';
 import '../auth/auth_provider.dart';
 import '../play/contracts.dart';
+import 'team_albums.dart';
 
 class ClubRoom extends ConsumerStatefulWidget {
   const ClubRoom({super.key});
@@ -125,9 +126,8 @@ class _Room extends ConsumerState<ClubRoom> {
                 '/sports/formats',
                 (list) => Choice(
                   'Sport',
-                  names(rows(list)
-                      .where((f) => f['teamBased'] == true)
-                      .toList()),
+                  names(
+                      rows(list).where((f) => f['teamBased'] == true).toList()),
                   format,
                   (v) => setState(() => format = v),
                 ),
@@ -230,8 +230,8 @@ class _TeamDetailState extends ConsumerState<TeamDetailScreen> {
           final isAdmin = user != null &&
               (user.userId == t['adminUserId'] ||
                   user.userId == t['captainUserId']);
-          final isMember = user != null &&
-              members.any((m) => m['userId'] == user.userId);
+          final isMember =
+              user != null && members.any((m) => m['userId'] == user.userId);
           final stats = (t['stats'] as Map?) ?? {};
           final played = (stats['playedGames'] as num?)?.toInt() ?? 0;
           final wins = (stats['wins'] as num?)?.toInt() ?? 0;
@@ -240,13 +240,14 @@ class _TeamDetailState extends ConsumerState<TeamDetailScreen> {
           final adminLosses = (stats['adminLosses'] as num?)?.toInt() ?? 0;
           final decided = wins + draws + losses;
           final winRate = decided > 0 ? ((wins * 100) / decided).round() : 0;
-          final coAdmins =
-              members.where((m) => m['role'] == 'CO_ADMIN').length;
+          final coAdmins = members.where((m) => m['role'] == 'CO_ADMIN').length;
           final captains = members.where((m) => m['role'] == 'CAPTAIN').length;
           final leaders = members
-              .where((m) => ['ADMIN', 'CO_ADMIN', 'CAPTAIN'].contains(m['role']))
+              .where(
+                  (m) => ['ADMIN', 'CO_ADMIN', 'CAPTAIN'].contains(m['role']))
               .toList();
-          final formatsData = ref.watch(resources('/sports/formats')).valueOrNull;
+          final formatsData =
+              ref.watch(resources('/sports/formats')).valueOrNull;
           final sportCode = formatsData == null
               ? 'FOOTBALL'
               : (rows(formatsData)
@@ -254,7 +255,9 @@ class _TeamDetailState extends ConsumerState<TeamDetailScreen> {
                       .firstOrNull?['code']
                       ?.toString() ??
                   'FOOTBALL');
-          final standingsData = ref.watch(resources('/standings')).valueOrNull;
+          final standingsData = ref
+              .watch(resources('/standings?teamId=${widget.teamId}'))
+              .valueOrNull;
           final standing = standingsData == null
               ? null
               : rows(standingsData)
@@ -280,7 +283,7 @@ class _TeamDetailState extends ConsumerState<TeamDetailScreen> {
                       // Full-bleed FotMob / Strava Clubs inspired Hero Masthead
                       Container(
                         decoration: BoxDecoration(
-                          color: const Color(0xff0b1522),
+                          color: const Color(0xff191621),
                           image: DecorationImage(
                             image: ResizeImage(
                               AssetImage('assets/$asset.webp'),
@@ -297,8 +300,8 @@ class _TeamDetailState extends ConsumerState<TeamDetailScreen> {
                               begin: Alignment.topLeft,
                               end: Alignment.bottomRight,
                               colors: [
-                                Color(0xf0080f19),
-                                Color(0xcc080f19),
+                                Color(0xf0191621),
+                                Color(0xcc30283d),
                                 Color(0x88080f19),
                               ],
                             ),
@@ -477,8 +480,7 @@ class _TeamDetailState extends ConsumerState<TeamDetailScreen> {
                                       foregroundColor: Colors.white,
                                       side: const BorderSide(
                                           color: Color(0x55ffffff)),
-                                      backgroundColor:
-                                          const Color(0x22ffffff),
+                                      backgroundColor: const Color(0x22ffffff),
                                     ),
                                     onPressed: () => Navigator.push(
                                       context,
@@ -519,8 +521,8 @@ class _TeamDetailState extends ConsumerState<TeamDetailScreen> {
                           children: [
                             Row(
                               children: [
-                                _statCell('ELO', '${t['eloRating']}', border,
-                                    muted),
+                                _statCell(
+                                    'ELO', '${t['eloRating']}', border, muted),
                                 _statCell('GAMES', '$played', border, muted),
                                 _statCell(
                                   'W – D – L',
@@ -605,8 +607,8 @@ class _TeamDetailState extends ConsumerState<TeamDetailScreen> {
                         child: TabBar(
                           isScrollable: true,
                           tabAlignment: TabAlignment.start,
-                          indicatorColor: green,
-                          labelColor: green,
+                          indicatorColor: Theme.of(context).colorScheme.primary,
+                          labelColor: Theme.of(context).colorScheme.primary,
                           unselectedLabelColor: muted,
                           tabs: [
                             const Tab(text: 'Overview'),
@@ -630,10 +632,17 @@ class _TeamDetailState extends ConsumerState<TeamDetailScreen> {
                         Row(
                           mainAxisAlignment: MainAxisAlignment.spaceBetween,
                           children: [
-                            Expanded(
-                                child: TitleText('About ${t['name']}')),
+                            Expanded(child: TitleText('About ${t['name']}')),
                             StatusPill(planCode),
                           ],
+                        ),
+                        OutlinedButton.icon(
+                          onPressed: () => Navigator.of(context).push(
+                              MaterialPageRoute<void>(
+                                  builder: (_) => TeamAlbums(widget.teamId,
+                                      manage: canManage))),
+                          icon: const Icon(Icons.photo_library_outlined),
+                          label: const Text('Team albums'),
                         ),
                         Text(
                           (t['bio'] ?? '').toString().trim().isNotEmpty
@@ -777,7 +786,11 @@ class _TeamDetailState extends ConsumerState<TeamDetailScreen> {
                                     Icons.verified_user_outlined
                                   ),
                                 if (isAdmin && t['clubId'] == null)
-                                  ('PLAN', 'Plan ($planCode)', Icons.stars_outlined),
+                                  (
+                                    'PLAN',
+                                    'Plan ($planCode)',
+                                    Icons.stars_outlined
+                                  ),
                               ])
                                 Padding(
                                   padding: const EdgeInsets.only(right: 8),
@@ -978,11 +991,11 @@ class _TeamDetailState extends ConsumerState<TeamDetailScreen> {
                             final plans = rows(rawPlans)
                                 .where((p) => p['clubPlan'] != true)
                                 .toList()
-                              ..sort((a, b) =>
-                                  ((a['monthlyPricePaise'] as num?) ?? 0)
-                                      .compareTo(
-                                          (b['monthlyPricePaise'] as num?) ??
-                                              0));
+                              ..sort((a, b) => ((a['monthlyPricePaise']
+                                          as num?) ??
+                                      0)
+                                  .compareTo(
+                                      (b['monthlyPricePaise'] as num?) ?? 0));
                             return Column(
                               children: [
                                 for (final p in plans)
