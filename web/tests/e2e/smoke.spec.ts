@@ -52,9 +52,16 @@ test("Home, captain matchmaking, hold and owner review", async ({ page }) => {
   await page.getByRole("link", { name: /Open VenueGuard/ }).click();
   await expect(page.getByText(/CAM-DEMO-01/).first()).toBeVisible();
   await page.getByText("Development simulator").click();
+  const event = page.waitForResponse(r => r.url().endsWith("/simulate/event") && r.request().method() === "POST");
   await page
     .getByRole("button", { name: "Simulate after hours presence" })
     .click();
+  const response = await event;
+  expect(response.ok()).toBe(true);
+  const observation = await response.json();
+  expect(observation.accepted).toBe(true);
+  expect(observation.duplicate).not.toBe(true);
+  expect(observation.detectionEventId).toBeTruthy();
   await expect(page.getByText(/SIMULATED.*after-hours/i).first()).toBeVisible();
   await page.getByRole("button", { name: "Review evidence" }).first().click();
   await expect(page.getByAltText("Private incident evidence")).toHaveJSProperty(
@@ -80,7 +87,9 @@ test("Small-screen registration, interruption, multi-sport setup and theme", asy
   await page.getByLabel("Email").fill(randomUUID() + "@playgrid.local");
   await page.getByLabel("Password").fill(randomUUID());
   await page.getByLabel(/I confirm/).check();
+  const registration = page.waitForResponse(r => r.url().endsWith("/auth/register") && r.request().method() === "POST");
   await page.getByRole("button", { name: "Create Account" }).click();
+  expect((await registration).ok()).toBe(true);
   await expect(page.getByText(/Welcome to PlayGrid, Anu!/i)).toBeVisible();
   await page.getByLabel(/Date of birth/).fill("2001-02-01");
   await page.getByRole("button", { name: "Continue" }).click();

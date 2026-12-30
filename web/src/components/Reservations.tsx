@@ -219,6 +219,7 @@ export function Reservation({
                       endAt: b.endAt,
                       matchMode: "FRIENDLY",
                       totalCostPaise: b.quotedTotalPaise,
+                      playersPerSide: Number(v.players),
                       opponentSharePaise: paise(v.cost),
                     });
                     return "Challenge posted. Manage applications under Challenges.";
@@ -230,6 +231,10 @@ export function Reservation({
                   <select name="team">
                     <Options items={teams} />
                   </select>
+                </label>
+                <label>
+                  Players per side
+                  <input type="number" name="players" min={2} max={30} required />
                 </label>
                 <label>
                   Opposing team’s agreed share (₹)

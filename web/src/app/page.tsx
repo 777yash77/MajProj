@@ -59,7 +59,7 @@ export default function Home() {
     );
   const board = useData<Standing[]>("/standings"),
     games = useData<Fixture[]>(user ? "/fixtures" : null),
-    challenges = useData<Challenge[]>("/challenges"),
+    challenges = useData<Challenge[]>("/challenges?status=OPEN" + (d ? "&districtId="+d.id : "") + (active && relevant.length===1 ? "&sportFormatId="+relevant[0].id : "")),
     feed = useData<Post[]>("/posts?audience=DISTRICT"),
     alerts = useData<{ title: string; simulated: boolean }[]>(
       user ? "/notifications?unreadOnly=true&limit=1" : null,
@@ -226,12 +226,12 @@ export default function Home() {
               <Result load={games} empty="No fixtures scheduled yet.">
                 {(items) => {
                   const next = items
-                    .filter((i) => Date.parse(i.startAt) > Date.now())
+                    .filter((i) => !["VERIFIED","EXPIRED","CANCELLED","ABANDONED"].includes(i.status) && Date.parse(i.startAt) > Date.now())
                     .sort((a, b) => a.startAt.localeCompare(b.startAt))[0];
                   return next ? (
-                    <div className="card">
-                      <Score f={next} />
-                    </div>
+                    <Link href={"/matches?id="+next.id} className="card flow">
+                      <Score f={next} /><strong className="inline">Open match →</strong>
+                    </Link>
                   ) : (
                     <Empty>No upcoming fixtures.</Empty>
                   );

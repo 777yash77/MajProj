@@ -1,7 +1,8 @@
 "use client";
 import { useState } from "react";
 import Link from "next/link";
-import { Challenge, Team, useAction, useData, send, fields } from "@/lib/data";
+import { useRouter } from "next/navigation";
+import { Challenge, Format, Team, useAction, useData, send, fields } from "@/lib/data";
 import { formatInr, formatIst } from "@/lib/api";
 import {
   Heading,
@@ -13,7 +14,10 @@ import {
 } from "@/components/ui";
 import { Payments } from "@/components/Reservations";
 export default function Challenges() {
-  const list = useData<Challenge[]>("/challenges");
+  const [query, setQuery] = useState("");
+  const list = useData<Challenge[]>("/challenges?"+query);
+  const formats = useData<Format[]>("/sports/formats");
+  const districts = useData<{id:string; name:string}[]>("/districts");
   return (
     <>
       <Heading title="Challenges" kicker="Find opponents">
@@ -21,6 +25,27 @@ export default function Challenges() {
           Host from a booking
         </Link>
       </Heading>
+      <form className="card challengeFilters" onReset={() => setQuery("")} onSubmit={e=>{
+        e.preventDefault();
+        const values = fields(e.currentTarget);
+        const q = new URLSearchParams();
+        for(const [name,value] of Object.entries(values)) if(value) q.set(name,value);
+        if(values.day){
+          const start=Date.parse(values.day+"T00:00:00+05:30");
+          q.delete("day");
+          q.set("after", new Date(start).toISOString());
+          q.set("before", new Date(start+86400000).toISOString());
+        }
+        setQuery(q.toString());
+      }}>
+        <label>Sport<select name="sportFormatId"><option value="">All team sports</option>
+          <Options items={formats.data?.filter(f=>f.teamBased)} /></select></label>
+        <label>Host district<select name="districtId"><option value="">All districts</option><Options items={districts.data}/></select></label>
+        <label>Match day · IST<input type="date" name="day" /></label>
+        <label>Players per side<input type="number" name="players" min={2} max={30} placeholder="Any" /></label>
+        <label>Availability<select name="status"><option value="">All listings</option><option value="OPEN">Open</option><option value="MATCHED">Matched</option></select></label>
+        <div className="row"><button className="btn lime">Filter</button><button type="reset" className="inline">Reset</button></div>
+      </form>
       <div className="split">
         <Result
           load={list}
@@ -29,7 +54,7 @@ export default function Challenges() {
           {(items) => (
             <div className="flow">
               {items.map((c) => (
-                <ChallengeRow key={c.id} c={c} reload={list.reload} />
+                <ChallengeRow key={c.id} c={c} sport={formats.data?.find(f => f.id === c.sportFormatId)?.name} reload={list.reload} />
               ))}
             </div>
           )}
@@ -76,7 +101,8 @@ function Series() {
     </aside>
   );
 }
-function ChallengeRow({ c, reload }: { c: Challenge; reload: () => void }) {
+function ChallengeRow({ c, sport, reload }: { c: Challenge; sport?: string; reload: () => void }) {
+  const router = useRouter();
   const { user } = useAuth(),
     [open, set] = useState(false),
     a = useAction(),
@@ -92,10 +118,12 @@ function ChallengeRow({ c, reload }: { c: Challenge; reload: () => void }) {
       }[];
     }>(open ? base : null),
     mine = useData<Team[]>(open ? "/teams/mine" : null),
-    host = mine.data?.some((t) => t.id === c.hostTeamId);
+    host = mine.data?.some((t) => t.id === c.hostTeamId && t.canManage),
+    eligible = mine.data?.filter(t=>t.canManage && t.sportFormatId === c.sportFormatId && t.id!==c.hostTeamId);
   function act(path: string, data?: unknown) {
     a.run(async () => {
-      await send(base + path, data);
+      const result=await send<{fixtureId?:string}>(base + path, data);
+      if(result?.fixtureId) {router.push("/matches?id="+result.fixtureId);return;}
       reload();
     });
   }
@@ -108,9 +136,9 @@ function ChallengeRow({ c, reload }: { c: Challenge; reload: () => void }) {
         </div>
         <Status value={c.status} />
       </div>
-      <p>
-        {c.venueName} · {formatIst(c.startAt)}
-      </p>
+      <p><strong>{sport || "Team sport"}{c.playersPerSide > 0 && " · " + c.playersPerSide + " per side"}</strong></p>
+      <p>{c.venueName || "Venue to be agreed"} · {formatIst(c.startAt)}</p>
+      {c.notes && <p className="muted">{c.notes}</p>}
       <small>
         {c.challengeRef} · {c.matchMode} · {formatInr(c.opponentSharePaise)}{" "}
         opposing team share
@@ -123,7 +151,11 @@ function ChallengeRow({ c, reload }: { c: Challenge; reload: () => void }) {
             <Result load={details}>
               {(d) => (
                 <div className="flow">
-                  {c.status === "OPEN" && !host && (
+                  {mine.error && <p role="alert">{mine.error}</p>}
+                  {mine.data && !host && !eligible?.length && !d.applications.length && c.status === "OPEN" &&
+                    <p className="muted">A representative of a team in this sport can apply.</p>}
+                  {host && !d.applications.length && <small>No applications yet.</small>}
+                  {c.status === "OPEN" && !host && !!eligible?.length && !d.applications.some(a=>a.status==="PENDING") && (
                     <form
                       className="flow"
                       onSubmit={(e) => {
@@ -134,7 +166,7 @@ function ChallengeRow({ c, reload }: { c: Challenge; reload: () => void }) {
                       <label>
                         Representing
                         <select name="applicantTeamId" required>
-                          <Options items={mine.data} />
+                          <Options items={eligible} />
                         </select>
                       </label>
                       <label>
@@ -151,7 +183,7 @@ function ChallengeRow({ c, reload }: { c: Challenge; reload: () => void }) {
                   )}
                   {d.applications.map((x) => (
                     <div key={x.id} className="between">
-                      {x.applicantTeamName} · {x.status}
+                      <div>{x.applicantTeamName} · {x.status}{x.message && <p>{x.message}</p>}</div>
                       {host && x.status === "PENDING" && (
                         <button
                           className="btn"
@@ -173,7 +205,7 @@ function ChallengeRow({ c, reload }: { c: Challenge; reload: () => void }) {
                       Keep booking private
                     </button>
                   )}
-                  {c.status === "MATCHED" && d.challenge.bookingId && (
+                  {(host || d.applications.some(x=>x.status==="SELECTED")) && c.status === "MATCHED" && d.challenge.bookingId && (
                     <Payments id={d.challenge.bookingId} reload={reload} />
                   )}
                 </div>

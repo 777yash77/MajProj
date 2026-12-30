@@ -1,6 +1,6 @@
 "use client";
 import { PhotoInput, preparePhoto, SportPhoto } from "@/components/SportPhoto";
-import { useEffect, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useRef, useState } from "react";
 import { useAuth } from "@/lib/auth";
 import { Heading, Feedback, Icon, Result } from "@/components/ui";
 import { SkeletonCard } from "@/components/motion";
@@ -291,6 +291,14 @@ function Timeline({
     [failure, error] = useState(""),
     [retry, reload] = useState(0);
   const sentinel = useRef<HTMLDivElement>(null);
+  const patchStory = useCallback((post: StoryData, data:Partial<StoryData>) => {
+    replace(old => old.map(o => {
+      if (o.id === post.id) return { ...o, ...data };
+      return data.following !== undefined && o.authorKind===post.authorKind && o.authorUserId===post.authorUserId
+        ? { ...o, following:data.following } : o;
+    }));
+  },[]);
+  const removeStory = useCallback((id:string) => replace(old=>old.filter(o=>o.id!==id)),[]);
   useEffect(() => {
     const c = new AbortController();
     wait(true);
@@ -333,19 +341,8 @@ function Timeline({
           key={p.id}
           p={p}
           view={view}
-          patch={(data) =>
-            replace((old) =>
-              old.map((o) =>
-                o.id === p.id
-                  ? { ...o, ...data }
-                  : data.following !== undefined &&
-                      o.authorUserId === p.authorUserId
-                    ? { ...o, following: data.following }
-                    : o,
-              ),
-            )
-          }
-          remove={() => replace((old) => old.filter((o) => o.id !== p.id))}
+          patchStory={patchStory}
+          removeStory={removeStory}
         />
       ))}
       {done && !posts.length && (
@@ -372,15 +369,15 @@ function Timeline({
     </div>
   );
 }
-function Story({
+const Story = memo(function Story({
   p,
-  patch,
-  remove,
+  patchStory,
+  removeStory,
   view,
 }: {
   p: StoryData;
-  patch: (data: Partial<StoryData>) => void;
-  remove: () => void;
+  patchStory: (post:StoryData, data: Partial<StoryData>) => void;
+  removeStory: (id:string) => void;
   view: (id: string) => void;
 }) {
   const { user } = useAuth(),
@@ -389,6 +386,8 @@ function Story({
     [open, expand] = useState(false),
     [parent, reply] = useState<Reply>(),
     [pending, add] = useState("");
+  const patch=(data:Partial<StoryData>)=>patchStory(p,data);
+  const remove=()=>removeStory(p.id);
   const comments = useData<Reply[]>(open ? base + "/comments" : null, true);
   function toggle(action: "like" | "bookmark" | "follow") {
     const key =
@@ -627,4 +626,4 @@ function Story({
       )}
     </article>
   );
-}
+});

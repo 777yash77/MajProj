@@ -48,6 +48,7 @@ type Prep = {
   submitted?: {homeScore:number; awayScore:number};
   participantDispute?: boolean;
   lineup: Player[];
+  contractLinked?: boolean;
   canAssist: boolean;
   windowOpen: boolean;
   status: string;
@@ -449,7 +450,7 @@ function Room({ f, p, refresh }: { f: Fixture; p: Prep; refresh: Reload }) {
             )}
           </div>
         )}
-        {p.managed.includes(f.homeTeamId) &&
+        {!p.contractLinked && p.managed.includes(f.homeTeamId) &&
           (active || p.status === "DRAFT") && (
             <details>
               <summary>
