@@ -68,6 +68,7 @@ export default function Community() {
   const [q, query] = useState("");
   const [author, view] = useState("");
   const [includeBots, setIncludeBots] = useState(true);
+  const draftKey = "pg-post-draft:" + user?.userId + ":" + section;
   const [composerOpen, setComposerOpen] = useState(false);
   const [version, bump] = useState(0);
   const a = useAction();
@@ -320,7 +321,7 @@ export default function Community() {
       {/* Collapsible Composer */}
       {user && composerOpen && section !== "clips" && (
         <form
-          key={audience + defaultPostType}
+          key={draftKey + audience + defaultPostType}
           className="card flow pgComposeDrawer"
           onSubmit={(e) => {
             e.preventDefault();
@@ -346,7 +347,7 @@ export default function Community() {
               resetPhoto((n) => n + 1);
               f.reset();
               if (typeof window !== "undefined")
-                localStorage.removeItem("pg-post-draft");
+                localStorage.removeItem(draftKey);
               bump((n) => n + 1);
               setComposerOpen(false);
               return "Published to " + label(audience);
@@ -360,12 +361,12 @@ export default function Community() {
               name="body"
               defaultValue={
                 typeof window !== "undefined"
-                  ? localStorage.getItem("pg-post-draft") || ""
+                  ? localStorage.getItem(draftKey) || ""
                   : ""
               }
               onChange={(e) => {
                 if (typeof window !== "undefined")
-                  localStorage.setItem("pg-post-draft", e.target.value);
+                  localStorage.setItem(draftKey, e.target.value);
               }}
               placeholder="Share a highlight, match call, or find a teammate…"
               maxLength={2000}
@@ -928,6 +929,7 @@ const Story = memo(function Story({
           <button
             type="button"
             className={"react" + (open ? " is-open" : "")}
+            aria-label={p.comments + (p.comments === 1 ? " reply" : " replies")}
             aria-expanded={open}
             onClick={() => expand(!open)}
           >

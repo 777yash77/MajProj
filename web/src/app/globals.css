@@ -13,16 +13,16 @@
   font-display: swap;
 }
 :root {
-  --bg: #f4f6f8;
+  --bg: #f7f4ef;
   --surface: white;
-  --ink: #101b27;
-  --muted: #536274;
-  --line: #d9e0e6;
+  --ink: #272730;
+  --muted: #665e6d;
+  --line: #e3dad5;
   --stroke: #8997a6;
-  --green: #28613a;
-  --soft: #e4f4e5;
-  --lime: #c5f542;
-  --nav: #101820;
+  --green: #a33034;
+  --soft: #fbe6df;
+  --lime: #ffab98;
+  --nav: #191621;
   --gap: clamp(16px, 2vw, 26px);
   --radius: 13px;
   --pad: clamp(16px, 2vw, 24px);
@@ -30,14 +30,14 @@
   color-scheme: light;
 }
 :root[data-theme="dark"] {
-  --bg: #0d141b;
-  --surface: #192531;
-  --ink: #f4f7fb;
-  --muted: #bdc9d5;
-  --line: #374658;
+  --bg: #191621;
+  --surface: #30283d;
+  --ink: #f7f4ef;
+  --muted: #c7c1d2;
+  --line: #50455f;
   --stroke: #738498;
-  --green: #c5f542;
-  --soft: #233e34;
+  --green: #ffab98;
+  --soft: #492938;
   color-scheme: dark;
 }
 body {
@@ -277,7 +277,7 @@ details[open] > summary {
 .btn.lime,
 .dock a[href="/play"] {
   background: var(--lime);
-  color: #101820;
+  color: #191621;
 }
 .btn.danger,
 .btn-danger {
@@ -392,9 +392,9 @@ dialog::backdrop {
   transform: skew(-22deg);
   background: linear-gradient(
     90deg,
-    #88b720 42%,
+    var(--coral) 42%,
     transparent 42% 55%,
-    #88b720 55%
+    var(--coral) 55%
   );
 }
 .pageHead {
@@ -1119,7 +1119,7 @@ progress {
   background-color: #102a22;
   background-image: repeating-linear-gradient(90deg, rgba(255, 255, 255, 0.03) 0 42px, transparent 42px 84px),
     radial-gradient(circle at 50% 50%, rgba(197, 245, 66, 0.08) 0 90px, transparent 91px);
-  color: #f4f7fb;
+  color: #f7f4ef;
 }
 .history[data-wallpaper="SLATE_GRID"] {
   background-color: #e9edf3;
@@ -1193,12 +1193,12 @@ progress {
 }
 .history[data-wallpaper="NIGHT_PITCH"] .bubble {
   background: #1b2f28;
-  color: #f4f7fb;
+  color: #f7f4ef;
   border-color: rgba(255, 255, 255, 0.08);
 }
 .history[data-wallpaper="NIGHT_PITCH"] .bubble.own {
   background: #274f3c;
-  color: #f4f7fb;
+  color: #f7f4ef;
   border-color: rgba(197, 245, 66, 0.2);
 }
 .history[data-wallpaper="NIGHT_PITCH"] .bubble small {
@@ -1551,7 +1551,7 @@ label.attachBtn,
   position: relative;
   height: clamp(120px, 16vw, 190px);
   background-color: var(--nav);
-  background-image: linear-gradient(125deg, #101820 0%, #1c3a2b 58%, #28613a 100%);
+  background-image: linear-gradient(125deg, #191621 0%, #1c3a2b 58%, #a33034 100%);
   background-size: cover;
   background-position: center;
 }
@@ -1727,8 +1727,8 @@ label.attachBtn,
 .pgTimeline li.is-current { color: var(--ink); }
 .pgTimeline li.is-current .pgTimelineDot {
   background: var(--lime);
-  border-color: #101820;
-  color: #101820;
+  border-color: #191621;
+  color: #191621;
   transform: scale(1.1);
 }
 @media (max-width: 560px) {
@@ -1829,20 +1829,20 @@ label.attachBtn,
 .w25 { width: 25%; } .w40 { width: 40%; } .w60 { width: 60%; } .w80 { width: 80%; } .w90 { width: 90%; }
 
 /* 6 curated accessible profile themes + 6 readable accent presets */
-.pgTheme-CLASSIC { --p-accent: #28613a; --p-banner: linear-gradient(135deg, #102027, #28613a); }
+.pgTheme-CLASSIC { --p-accent: #a33034; --p-banner: linear-gradient(135deg, #102027, #a33034); }
 .pgTheme-STADIUM { --p-accent: #1d5b4c; --p-banner: linear-gradient(135deg, #0d2b24, #1e6b52); }
 .pgTheme-MIDNIGHT { --p-accent: #6aa9ff; --p-banner: linear-gradient(135deg, #090f1a, #1d3557); }
 .pgTheme-MINIMAL { --p-accent: #334155; --p-banner: linear-gradient(135deg, #1e293b, #475569); }
 .pgTheme-COMPETITIVE { --p-accent: #b45309; --p-banner: linear-gradient(135deg, #18181b, #7c2d12); }
-.pgTheme-COMMUNITY { --p-accent: #0f766e; --p-banner: linear-gradient(135deg, #134e4a, #28613a); }
+.pgTheme-COMMUNITY { --p-accent: #0f766e; --p-banner: linear-gradient(135deg, #134e4a, #a33034); }
 
-.pgAccent-PITCH_GREEN { --p-accent: #28613a; }
+.pgAccent-PITCH_GREEN { --p-accent: #a33034; }
 .pgAccent-ELECTRIC_LIME { --p-accent: #4d7c0f; }
 .pgAccent-ROYAL_BLUE { --p-accent: #1d4ed8; }
 .pgAccent-CRIMSON { --p-accent: #be123c; }
 .pgAccent-AMBER { --p-accent: #b45309; }
 .pgAccent-SLATE { --p-accent: #334155; }
-:root[data-theme="dark"] .pgAccent-ELECTRIC_LIME { --p-accent: #c5f542; }
+:root[data-theme="dark"] .pgAccent-ELECTRIC_LIME { --p-accent: #ffab98; }
 :root[data-theme="dark"] .pgAccent-PITCH_GREEN { --p-accent: #7ee098; }
 :root[data-theme="dark"] .pgAccent-ROYAL_BLUE { --p-accent: #93c5fd; }
 :root[data-theme="dark"] .pgAccent-CRIMSON { --p-accent: #fda4af; }
@@ -2225,12 +2225,12 @@ fieldset.compact label:has(input:checked) { color: var(--green); font-weight: 80
   color: var(--green);
 }
 .pgRoleTag.is-admin {
-  background: #101820;
-  color: #c5f542;
+  background: #191621;
+  color: #ffab98;
 }
 [data-theme="dark"] .pgRoleTag.is-admin {
-  background: #c5f542;
-  color: #101820;
+  background: #ffab98;
+  color: #191621;
 }
 .pgRoleTag.is-captain {
   background: rgba(245, 158, 11, 0.16);
@@ -2488,9 +2488,9 @@ fieldset.compact label:has(input:checked) { color: var(--green); font-weight: 80
   border-color: var(--nav);
 }
 [data-theme="dark"] .pgSportTab[aria-selected="true"] {
-  background: #c5f542;
-  color: #101820;
-  border-color: #c5f542;
+  background: #ffab98;
+  color: #191621;
+  border-color: #ffab98;
 }
 .pgHubPrefsLink {
   display: inline-flex;
@@ -2703,7 +2703,7 @@ fieldset.compact label:has(input:checked) { color: var(--green); font-weight: 80
 .pgFollowBtn.is-back {
   background: var(--lime);
   border-color: var(--lime);
-  color: #101820;
+  color: #191621;
 }
 .pgFollowBtn.is-following {
   background: var(--bg);
@@ -3177,7 +3177,7 @@ fieldset.compact label:has(input:checked) { color: var(--green); font-weight: 80
   display: grid;
   place-items: center;
   background: var(--lime);
-  color: #101820;
+  color: #191621;
   box-shadow: 0 8px 24px rgba(197, 245, 66, 0.48);
 }
 .pgCelebrateCode {
@@ -3541,7 +3541,7 @@ fieldset.compact label:has(input:checked) { color: var(--green); font-weight: 80
   overflow: hidden;
   border: 0;
   padding: 0;
-  background: #101820;
+  background: #191621;
 }
 .pgStoryVisual img {
   width: 100%;
@@ -3573,7 +3573,7 @@ fieldset.compact label:has(input:checked) { color: var(--green); font-weight: 80
   display: inline-grid;
   place-items: center;
   background: var(--lime);
-  color: #101820;
+  color: #191621;
   box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35);
 }
 .pgActionRow {
@@ -4105,7 +4105,7 @@ fieldset.compact label:has(input:checked) { color: var(--green); font-weight: 80
   transform: translateX(-50%);
   padding: 9px 18px;
   border-radius: 999px;
-  background: #101820;
+  background: #191621;
   color: #ffffff;
   font-size: 0.84rem;
   font-weight: 700;
@@ -4359,14 +4359,14 @@ fieldset.compact label:has(input:checked) { color: var(--green); font-weight: 80
 }
 .pgStepItem.is-active .pgStepDot {
   border-color: var(--green);
-  background: #101820;
+  background: #191621;
   color: var(--lime);
   transform: scale(1.06);
 }
 [data-theme="dark"] .pgStepItem.is-active .pgStepDot {
   border-color: var(--lime);
   background: var(--lime);
-  color: #101820;
+  color: #191621;
 }
 .pgStepItem.is-done {
   color: var(--green);
@@ -4427,13 +4427,13 @@ fieldset.compact label:has(input:checked) { color: var(--green); font-weight: 80
   border: 1px solid var(--line);
 }
 .pgSportTile.is-selected .pgSportTileIcon {
-  background: #101820;
+  background: #191621;
   color: var(--lime);
-  border-color: #101820;
+  border-color: #191621;
 }
 [data-theme="dark"] .pgSportTile.is-selected .pgSportTileIcon {
   background: var(--lime);
-  color: #101820;
+  color: #191621;
   border-color: var(--lime);
 }
 .pgSportTileText {
@@ -4481,13 +4481,13 @@ fieldset.compact label:has(input:checked) { color: var(--green); font-weight: 80
   border-color: var(--green);
 }
 .pgPresetChip.is-active {
-  background: #101820;
+  background: #191621;
   color: var(--lime);
-  border-color: #101820;
+  border-color: #191621;
 }
 [data-theme="dark"] .pgPresetChip.is-active {
   background: var(--lime);
-  color: #101820;
+  color: #191621;
   border-color: var(--lime);
 }
 .pgCustomSide {
@@ -4545,14 +4545,14 @@ fieldset.compact label:has(input:checked) { color: var(--green); font-weight: 80
   gap: 4px;
   padding: 2px 7px;
   border-radius: 999px;
-  background: #101820;
+  background: #191621;
   color: var(--lime);
   font-size: 0.66rem;
   font-weight: 800;
 }
 [data-theme="dark"] .pgRoleTag {
   background: var(--lime);
-  color: #101820;
+  color: #191621;
 }
 .pgTeamCheck {
   color: var(--line);
@@ -4697,7 +4697,7 @@ fieldset.compact label:has(input:checked) { color: var(--green); font-weight: 80
   display: grid;
   place-items: center;
   background: var(--lime);
-  color: #101820;
+  color: #191621;
   animation: pg-ticket-pop 340ms var(--ease-spring) both;
 }
 .pgDarkLink {

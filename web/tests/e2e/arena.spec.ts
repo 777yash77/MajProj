@@ -1,0 +1,80 @@
+import {test,expect} from "@playwright/test";
+
+test("Arena team board preserves the server rank and hides provisional placements",async({page})=>{
+  const season={id:"arena-test",name:"Synthetic test season",districtName:"Coimbatore",formatName:"Football",provisionalMinFixtures:5,championshipMinFixtures:25};
+  const team=(i:number)=>({teamId:"t"+i,seasonId:season.id,teamName:"Synthetic XI "+i,district:"Coimbatore",position:i===106?null:i,tier:i===106?null:"GOLD",wins:6,draws:2,losses:2,games:10,score:66-i/10,winRate:60,form:"WDLWW",mine:i===105});
+  await page.route("**/standings/seasons",r=>r.fulfill({json:[season]}));
+  await page.route("**/standings/board?*",r=>{
+    const offset=Number(new URL(r.request().url()).searchParams.get("offset"));
+    return r.fulfill({json:{rows:Array.from({length:Math.min(100,106-offset)},(_,i)=>team(i+1+offset)),outside:offset?[]:[team(105)],total:106}});
+  });
+  await page.setViewportSize({width:360,height:800});
+  await page.goto("/standings");
+  await expect(page.locator(".podiumSlot")).toHaveCount(3);
+  await expect(page.locator("#team-t105")).toHaveCount(1);
+  await expect(page.locator("#team-t105")).toContainText("#105");
+  await page.getByText("View nearby positions").click();
+  await expect(page.locator("#team-t106")).toContainText("Provisional");
+  await expect(page.locator("#team-t106")).not.toContainText("#106");
+  await expect(page.locator("#team-t105")).toHaveCount(1);
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
+});
+
+test("Profile self-description survives a reload and can be removed",async({page})=>{
+  test.setTimeout(60000);
+  await page.goto("/login");
+  await page.locator("summary").click();
+  await page.getByRole("button",{name:"Captain A",exact:true}).click();
+  await page.locator("form").getByRole("button",{name:"Sign in"}).click();
+  await page.waitForURL("**/discover");
+  await page.goto("/profile");
+  const editor=page.getByRole("button",{name:"Edit playing style"});
+  await editor.click();
+  for (const item of await page.locator(".playStyle [aria-pressed=true]").all()) await item.click();
+  await page.getByRole("button",{name:"Tactical Thinker",exact:true}).click();
+  await page.getByRole("button",{name:"Save style"}).click();
+  await expect(page.locator(".playStyle .primary")).toHaveText("Tactical Thinker");
+  await page.reload();
+  await expect(page.locator(".playStyle .primary")).toHaveText("Tactical Thinker");
+  await editor.click();
+  await page.getByRole("button",{name:/Tactical Thinker/}).click();
+  await page.getByRole("button",{name:"Save style"}).click();
+  await expect(editor).toBeVisible();
+  await expect(page.locator(".playStyle .primary")).toHaveCount(0);
+});
+
+test("A captain can publish, open and remove a members-only album photo",async({page})=>{
+  test.setTimeout(60000);
+  await page.setViewportSize({width:360,height:800});
+  await page.goto("/login");
+  await page.locator("summary").click();
+  await page.getByRole("button",{name:"Captain A",exact:true}).click();
+  await page.locator("form").getByRole("button",{name:"Sign in"}).click();
+  await page.waitForURL("**/discover");
+  const mine=page.waitForResponse(r=>r.url().endsWith("/teams/mine")&&r.request().method()==="GET");
+  await page.goto("/teams");
+  const [team]=await (await mine).json();
+  await page.goto("/teams?id="+team.id);
+  await page.getByRole("tab",{name:"Gallery",exact:true}).click();
+  await page.locator("summary").filter({hasText:"Add photos"}).click();
+  const caption="Drill at dusk "+Date.now();
+  await page.getByLabel("Album or match name").fill("Training");
+  await page.getByLabel("Caption for this set").fill(caption);
+  await expect(page.getByLabel("Team members only")).toBeChecked();
+  await page.getByLabel("Album photos").setInputFiles("public/pitch0.webp");
+  await page.getByRole("button",{name:"Upload 1",exact:true}).click();
+  const item=page.locator(".albumGrid figure").filter({hasText:caption});
+  await item.scrollIntoViewIfNeeded();
+  await item.getByRole("img").click();
+  const viewer=page.getByRole("dialog",{name:"Album viewer"});
+  await expect(viewer).toContainText(caption);
+  await expect.poll(()=>viewer.getByRole("img").evaluate((img:HTMLImageElement)=>img.naturalWidth)).toBeGreaterThan(0);
+  await page.keyboard.press("Escape");
+  await item.getByRole("button",{name:"Set cover"}).click();
+  await expect(item.getByRole("button",{name:"Clear cover"})).toBeVisible();
+  page.once("dialog",d=>d.accept());
+  const remove=page.waitForResponse(r=>r.url().includes("/albums/")&&r.request().method()==="DELETE");
+  await item.getByRole("button",{name:"Remove",exact:true}).click();
+  expect((await remove).status()).toBe(204);
+  await expect(item).toHaveCount(0);
+});

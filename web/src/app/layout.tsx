@@ -1,4 +1,5 @@
 import "./globals.css";
+import "./arena.css";
 import { AuthProvider } from "@/lib/auth";
 import { Nav, Workspace } from "@/components/Nav";
 export const metadata = {

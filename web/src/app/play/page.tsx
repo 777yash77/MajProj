@@ -533,6 +533,7 @@ function Search() {
                       <label className="row pgCustomSide">
                         <span>Custom</span>
                         <input
+                          aria-label="Players per side"
                           name="sideSize"
                           type="number"
                           value={effectiveSide}

@@ -1,4 +1,5 @@
 "use client";
+import dynamic from "next/dynamic";
 import { Gallery, preparePhoto } from "@/components/SportPhoto";
 import { Applications } from "@/components/Applications";
 import { Suspense, useRef, useState } from "react";
@@ -66,6 +67,7 @@ const ROLE_LABEL: Record<string, string> = {
   GUEST: "Guest",
 };
 
+const TeamAlbums=dynamic(()=>import("@/components/TeamAlbums"));
 export default function Teams() {
   return (
     <Suspense>
@@ -342,7 +344,7 @@ function Profile({ id, plans }: { id: string; plans: Plan[] }) {
   const { user } = useAuth();
   const sports = useData<(Named & { code: string })[]>("/sports/formats");
   const info = useData<Detail>("/teams/" + encodeURIComponent(id));
-  const board = useData<Standing[]>("/standings");
+  const board = useData<Standing[]>(id ? "/standings?teamId="+id : null);
   const rank = board.data?.find((r) => r.teamId === id);
   const badges = useData<
     { badgeCode: string; reason: string; awardedAt: string }[]
@@ -425,10 +427,10 @@ function Profile({ id, plans }: { id: string; plans: Plan[] }) {
                       </span>
                       {rank && (
                         <span className="pgHeroPill">
-                          #{rank.rank} {rank.provisional ? "Provisional" : ""}
+                          {rank.provisional ? "Provisional" : "#"+rank.rank}
                         </span>
                       )}
-                      {rank && <Tier tier={rank.tier} />}
+                      {rank && !rank.provisional && <Tier tier={rank.tier} />}
                     </div>
                     <h2 className="pgTeamTitle">{t.name}</h2>
                     {t.tagline && (
@@ -911,6 +913,7 @@ function Profile({ id, plans }: { id: string; plans: Plan[] }) {
               {tab === "GALLERY" && (
                 <div className="stack">
                   <h3 style={{ margin: 0 }}>Team photo gallery</h3>
+                  {user&&<TeamAlbums key={user.userId+t.id} team={t.id} manage={!!t.canManage}/>}
                   <Gallery team={t.id} />
                 </div>
               )}

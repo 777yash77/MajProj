@@ -161,251 +161,49 @@ export function normalizeTier(raw: string): TierKey {
   return "BRONZE";
 }
 
-export function TierCrestSvg({
-  tier,
-  size = 32,
-}: {
-  tier: string;
-  size?: number;
-}) {
-  const key = normalizeTier(tier);
-  const p = PALETTES[key];
-  const uid = useId().replace(/[:]/g, "");
-  const w = Math.round(size * 1.12);
-
-  return (
-    <span
-      className={`pgTierCrest is-${key.toLowerCase()}`}
-      style={{ width: w, height: size }}
-      aria-hidden
-    >
-      <span className="pgTierAura" />
-      <svg
-        width={w}
-        height={size}
-        viewBox="0 0 64 56"
-        className="pgTierSvg"
-        focusable="false"
-      >
-        <defs>
-          <linearGradient id={`${uid}-rim`} x1="0%" y1="0%" x2="100%" y2="100%">
-            <stop offset="0%" stopColor={p.rimA} />
-            <stop offset="52%" stopColor={p.rimB} />
-            <stop offset="100%" stopColor={p.rimC} />
-          </linearGradient>
-          <linearGradient id={`${uid}-left`} x1="0%" y1="0%" x2="100%" y2="100%">
-            <stop offset="0%" stopColor={p.leftA} />
-            <stop offset="100%" stopColor={p.leftB} />
-          </linearGradient>
-          <linearGradient id={`${uid}-right`} x1="0%" y1="0%" x2="100%" y2="100%">
-            <stop offset="0%" stopColor={p.rightA} />
-            <stop offset="100%" stopColor={p.rightB} />
-          </linearGradient>
-          <radialGradient id={`${uid}-core`} cx="50%" cy="32%" r="72%">
-            <stop offset="0%" stopColor={p.coreA} />
-            <stop offset="100%" stopColor={p.coreB} />
-          </radialGradient>
-          <linearGradient id={`${uid}-icon`} x1="50%" y1="0%" x2="50%" y2="100%">
-            <stop offset="0%" stopColor={p.iconA} />
-            <stop offset="100%" stopColor={p.iconB} />
-          </linearGradient>
-          <radialGradient id={`${uid}-gem`} cx="38%" cy="30%" r="70%">
-            <stop offset="0%" stopColor={p.gemA} />
-            <stop offset="100%" stopColor={p.gemB} />
-          </radialGradient>
-          <linearGradient id={`${uid}-sheen`} x1="0%" y1="0%" x2="100%" y2="100%">
-            <stop offset="0%" stopColor="#fff" stopOpacity="0" />
-            <stop offset="45%" stopColor="#fff" stopOpacity="0.68" />
-            <stop offset="55%" stopColor="#fff" stopOpacity="0.85" />
-            <stop offset="100%" stopColor="#fff" stopOpacity="0" />
-          </linearGradient>
-          <clipPath id={`${uid}-clip`}>
-            <path d={shieldClipPath(key)} />
-          </clipPath>
-        </defs>
-
-        {/* Escalating Outer Wings / Shoulder Flanges */}
-        {key === "SILVER" && (
-          <g>
-            <path d="M13 18 3 13 8 27 16 30Z" fill={`url(#${uid}-left)`} stroke={p.rimC} strokeWidth="1.2" />
-            <path d="M51 18 61 13 56 27 48 30Z" fill={`url(#${uid}-right)`} stroke={p.rimC} strokeWidth="1.2" />
-          </g>
-        )}
-        {key === "GOLD" && (
-          <g>
-            <path d="M14 14 2 8 6 20 14 23Z" fill={`url(#${uid}-rim)`} stroke={p.rimC} strokeWidth="1.1" />
-            <path d="M14 22 4 21 9 32 18 33Z" fill={`url(#${uid}-left)`} stroke={p.rimC} strokeWidth="1.1" />
-            <path d="M50 14 62 8 58 20 50 23Z" fill={`url(#${uid}-rim)`} stroke={p.rimC} strokeWidth="1.1" />
-            <path d="M50 22 60 21 55 32 46 33Z" fill={`url(#${uid}-right)`} stroke={p.rimC} strokeWidth="1.1" />
-            {/* Crown spire */}
-            <path d="M27 8 32 1 37 8Z" fill={`url(#${uid}-rim)`} stroke={p.rimC} strokeWidth="1" />
-          </g>
-        )}
-        {key === "PLATINUM" && (
-          <g>
-            <path d="M14 12 1 5 6 19 15 22Z" fill={`url(#${uid}-rim)`} stroke={p.rimC} strokeWidth="1.1" />
-            <path d="M13 20 3 23 11 35 19 34Z" fill={`url(#${uid}-left)`} stroke={p.rimC} strokeWidth="1.1" />
-            <path d="M50 12 63 5 58 19 49 22Z" fill={`url(#${uid}-rim)`} stroke={p.rimC} strokeWidth="1.1" />
-            <path d="M51 20 61 23 53 35 45 34Z" fill={`url(#${uid}-right)`} stroke={p.rimC} strokeWidth="1.1" />
-            <path d="M24 9 32 1 40 9 32 6Z" fill={`url(#${uid}-rim)`} />
-          </g>
-        )}
-        {key === "DIAMOND" && (
-          <g className="pgTierWings">
-            <path d="M16 11 1 3 5 16 14 19Z" fill={`url(#${uid}-left)`} stroke={p.rimA} strokeWidth="0.9" />
-            <path d="M14 18 2 18 8 29 16 28Z" fill={`url(#${uid}-rim)`} stroke={p.rimC} strokeWidth="0.9" />
-            <path d="M16 27 6 33 15 41 21 37Z" fill={`url(#${uid}-right)`} stroke={p.rimA} strokeWidth="0.7" />
-            <path d="M48 11 63 3 59 16 50 19Z" fill={`url(#${uid}-right)`} stroke={p.rimA} strokeWidth="0.9" />
-            <path d="M50 18 62 18 56 29 48 28Z" fill={`url(#${uid}-rim)`} stroke={p.rimC} strokeWidth="0.9" />
-            <path d="M48 27 58 33 49 41 43 37Z" fill={`url(#${uid}-left)`} stroke={p.rimA} strokeWidth="0.7" />
-            {/* Floating zenith crystal */}
-            <path
-              className="pgTierZenith"
-              d="M32 0 36 5 32 10 28 5Z"
-              fill={`url(#${uid}-gem)`}
-              stroke="#ffffff"
-              strokeWidth="0.9"
-            />
-          </g>
-        )}
-
-        {/* Main Sculpted Faceted Shield */}
-        <path
-          d={shieldClipPath(key)}
-          fill={`url(#${uid}-rim)`}
-          stroke={p.rimC}
-          strokeWidth="1.6"
-        />
-        {/* 3D Left / Right Split Armor Bevels */}
-        <path d="M32 7 14 13 17 37 32 50Z" fill={`url(#${uid}-left)`} opacity="0.92" />
-        <path d="M32 7 50 13 47 37 32 50Z" fill={`url(#${uid}-right)`} opacity="0.95" />
-        {/* Recessed Inner Core */}
-        <path
-          d="M32 12 45 16.5 42.5 35.5 32 45.5 21.5 35.5 19 16.5Z"
-          fill={`url(#${uid}-core)`}
-          stroke={`url(#${uid}-rim)`}
-          strokeWidth="1.2"
-        />
-
-        {/* Tier-Specific Signature Inner Symbol */}
-        {key === "BRONZE" && (
-          <g>
-            <path
-              d="M22 25 32 19 42 25 40 30 32 25 24 30Z"
-              fill={`url(#${uid}-icon)`}
-              stroke={p.rimC}
-              strokeWidth="0.8"
-            />
-            <path
-              d="M25 33 32 29 39 33 32 39Z"
-              fill={`url(#${uid}-icon)`}
-              opacity="0.85"
-            />
-            {/* Forged rivets */}
-            <circle cx="17" cy="18" r="1.4" fill={p.rimA} />
-            <circle cx="47" cy="18" r="1.4" fill={p.rimA} />
-          </g>
-        )}
-        {key === "SILVER" && (
-          <g>
-            <path
-              d="M21 23 32 16 43 23 41 27.5 32 21.5 23 27.5Z"
-              fill={`url(#${uid}-icon)`}
-            />
-            <path
-              d="M23 30.5 32 24.5 41 30.5 32 40.5Z"
-              fill={`url(#${uid}-icon)`}
-              opacity="0.92"
-            />
-            <path d="M32 14 34 17 32 20 30 17Z" fill="#fff" opacity="0.85" />
-          </g>
-        )}
-        {key === "GOLD" && (
-          <g>
-            {/* Sovereign 3-point Crown */}
-            <path
-              d="M21 22 26 26.5 32 16 38 26.5 43 22 40.5 33.5H23.5Z"
-              fill={`url(#${uid}-icon)`}
-              stroke={p.rimC}
-              strokeWidth="0.9"
-            />
-            <rect x="24.5" y="35.2" width="15" height="2.4" rx="1.2" fill={`url(#${uid}-rim)`} />
-            {/* Radiant Crown Gem */}
-            <path d="M32 25.5 35 29.5 32 33 29 29.5Z" fill={`url(#${uid}-gem)`} stroke="#fff8d6" strokeWidth="0.6" />
-          </g>
-        )}
-        {key === "PLATINUM" && (
-          <g>
-            {/* 8-Point Astral Star Prism */}
-            <path
-              d="M32 14 35.2 24.5 44.5 20.5 38 28.5 45.5 32.5 36.5 34 32 43 27.5 34 18.5 32.5 26 28.5 19.5 20.5 28.8 24.5Z"
-              fill={`url(#${uid}-icon)`}
-              stroke="#0a3a45"
-              strokeWidth="0.7"
-            />
-            <path d="M32 23 36.5 29 32 35 27.5 29Z" fill={`url(#${uid}-gem)`} />
-          </g>
-        )}
-        {key === "DIAMOND" && (
-          <g>
-            {/* Multi-faceted Apex Diamond Crystal */}
-            <path
-              d="M21 24 27 16.5H37L43 24 32 41.5Z"
-              fill={`url(#${uid}-icon)`}
-              stroke="#fff"
-              strokeWidth="0.8"
-            />
-            <path d="M21 24H43L32 41.5Z" fill={`url(#${uid}-gem)`} opacity="0.55" />
-            <path d="M27 16.5 32 24 37 16.5Z" fill="#ffffff" opacity="0.82" />
-            <path d="M26 24 32 31.5 38 24Z" fill="#e2f7ff" opacity="0.9" />
-            <path d="M32 24 32 41.5 43 24Z" fill="#4f46e5" opacity="0.32" />
-          </g>
-        )}
-
-        {/* Clipped Diagonal Metallic Sheen Sweep */}
-        <g clipPath={`url(#${uid}-clip)`}>
-          <rect
-            className="pgTierSheen"
-            x="-24"
-            y="-10"
-            width="22"
-            height="80"
-            fill={`url(#${uid}-sheen)`}
-            transform="skewX(-22)"
-          />
-        </g>
-
-        {/* Crisp Sparkle Flares (Gold, Platinum, Diamond) */}
-        {(key === "GOLD" || key === "PLATINUM" || key === "DIAMOND") && (
-          <g className="pgTierSpark pgTierSparkA">
-            <path
-              d="M47 13 48.5 16.5 52 18 48.5 19.5 47 23 45.5 19.5 42 18 45.5 16.5Z"
-              fill={p.spark}
-            />
-          </g>
-        )}
-        {(key === "PLATINUM" || key === "DIAMOND") && (
-          <g className="pgTierSpark pgTierSparkB">
-            <path
-              d="M17 31 18.2 33.8 21 35 18.2 36.2 17 39 15.8 36.2 13 35 15.8 33.8Z"
-              fill={p.spark}
-            />
-          </g>
-        )}
-      </svg>
-    </span>
-  );
-}
-
-function shieldClipPath(key: TierKey) {
-  switch (key) {
-    case "BRONZE":
-      return "M32 6 50 12.5 47.5 36.5 32 50 16.5 36.5 14 12.5Z";
-    case "SILVER":
-      return "M32 5 51 12 48 37.5 32 51 16 37.5 13 12Z";
-    default:
-      return "M32 6 51.5 12.5 48.5 38 32 52 15.5 38 12.5 12.5Z";
-  }
+// Three forged layers per silhouette. Geometry matches the Flutter painter.
+const cuts: Record<TierKey,string[]> = {
+  "BRONZE": [
+    "32,4 54,12 52,35 32,53 12,35 10,12",
+    "15,16 32,10 49,16 47,32 32,46 17,32",
+    "20,20 32,26 44,20 44,28 32,37 20,28"
+  ],
+  "SILVER": [
+    "2,12 21,14 32,2 43,14 62,12 53,30 45,32 45,40 32,53 19,40 19,32 11,30",
+    "11,19 24,21 32,10 40,21 53,19 42,29 39,39 32,46 25,39 22,29",
+    "32,17 41,27 32,39 23,27"
+  ],
+  "GOLD": [
+    "32,1 41,6 52,8 54,18 60,28 54,38 52,48 42,50 32,55 22,50 12,48 10,38 4,28 10,18 12,8 23,6",
+    "32,7 48,13 54,28 48,43 32,49 16,43 10,28 16,13",
+    "17,20 26,26 32,15 38,26 47,20 42,37 22,37"
+  ],
+  "PLATINUM": [
+    "32,1 43,14 59,6 54,23 62,30 48,37 49,50 38,46 32,55 26,46 15,50 16,37 2,30 10,23 5,6 21,14",
+    "32,9 41,21 51,16 46,28 53,30 42,34 40,42 32,47 24,42 22,34 11,30 18,28 13,16 23,21",
+    "32,15 35,25 44,28 35,31 32,41 29,31 20,28 29,25"
+  ],
+  "DIAMOND": [
+    "1,19 13,4 26,7 32,1 38,7 51,4 63,19 55,35 47,35 32,55 17,35 9,35",
+    "7,20 16,11 25,14 32,8 39,14 48,11 57,20 50,29 45,28 32,48 19,28 14,29",
+    "15,21 23,15 32,19 41,15 49,21 32,42"
+  ]
+};
+export function TierCrestSvg({tier,size=32}:{tier:string;size?:number}) {
+  const key=normalizeTier(tier), p=PALETTES[key], uid="forge"+useId().replace(/[^a-zA-Z0-9]/g,"");
+  const [rim,inlay,mark]=cuts[key];
+  const metal="url(#"+uid+")";
+  return <svg role="img" aria-label={TIER_META[key].label} width={size*8/7} height={size} viewBox="0 0 64 56" className="arenaMedal">
+    <defs><linearGradient id={uid} x1="18%" y1="0%" x2="70%" y2="100%">
+      <stop stopColor={p.rimA}/><stop offset=".33" stopColor={p.rimB}/>
+      <stop offset=".47" stopColor="white"/><stop offset=".55" stopColor={p.rimB}/><stop offset="1" stopColor={p.rimC}/>
+    </linearGradient></defs>
+    <polygon points={rim} fill={metal} stroke="#292238" strokeWidth="1.6" strokeLinejoin="round"/>
+    <polygon points={inlay} fill={p.coreB} stroke={p.rimC}/>
+    <polygon points={mark} fill={metal}/>
+    <path d="M32 10V44L18 26Z" fill="white" opacity=".17"/>
+    {key==="DIAMOND" && <path d="M15 21H49M23 15L32 42 41 15M32 19V42" stroke={p.coreB} strokeWidth="1.5" fill="none"/>}
+  </svg>
 }
 
 export function TierBadge({

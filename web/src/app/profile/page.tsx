@@ -71,6 +71,8 @@ type Player = {
 };
 
 type Overview = {
+  styles: string[];
+  styleOptions?: string[];
   privateProfile: boolean;
   sports: { name: string; appearances: number }[];
   memberships: { teamName: string; clubName?: string; role: string; status: string; joinedAt: string; leftAt?: string }[];
@@ -146,6 +148,41 @@ function usePrivatePhoto(path?: string | null) {
   }, [path]);
   return path && photo?.path === path ? photo.url : "";
 }
+
+function PlayingStyle({info,refresh}:{info:Overview;refresh:()=>void}){
+  const action=useAction();
+  const [selected,select]=useState(info.styles||[]);
+  const [edit,editing]=useState(false);
+  if(!info.styleOptions&&!selected.length)return null;
+  return <div className="playStyle">
+    <div className="between"><small>Playing style · Self-selected</small>
+      {info.styleOptions&&<button className="inline" onClick={()=>{editing(!edit);select(info.styles||[])}}>{edit?"Cancel":"Edit playing style"}</button>}
+    </div>
+    <div className="row">{(edit?info.styleOptions:selected)?.map((name,i)=>{
+      const index=selected.indexOf(name);
+      const icon=<svg viewBox="0 0 24 24" width={18} height={18} fill="none" stroke="currentColor" strokeWidth={2} aria-hidden>
+        <path d={styleArt[name]}/></svg>;
+      return edit?<button type="button" key={name} aria-pressed={index!==-1} disabled={action.busy || (selected.length>=3&&index<0)} onClick={()=>select(index>=0?selected.filter(n=>n!==name):[...selected,name])}>{icon}{name}{index===0&&" · Primary"}</button>:<span key={name} className={i===0?"primary":""}>{icon}{name}</span>
+    })}</div>
+    {edit&&<><p>Choose your main style first, then up to two more. Tap again to remove.</p>
+      <button className="btn" disabled={action.busy} onClick={()=>action.run(async()=>{await send("/me/profile/styles",selected,"PUT");editing(false);refresh()})}>Save style</button><Feedback state={action}/></>}
+  </div>
+}
+
+const styleArt:Record<string,string>={
+  "Fierce Competitor": "M14 2 5 14h6l-1 8 9-13h-6Z",
+  "Cool and Composed": "M2 9Q7 4 12 9T22 9M2 15Q7 10 12 15T22 15",
+  "Tactical Thinker": "M3 20 12 11 20 4M13 4H20V11M4 4l5 5M4 9l5-5",
+  "Team Player": "M2 18v-3l5-3 5 3 5-3 5 3v3M7 4a3 3 0 1 0 .1 0M17 4a3 3 0 1 0 .1 0",
+  "Here for Fun": "M4 11q8 19 16 0M8 6v3M16 6v3",
+  "Weekend Warrior": "M3 5h18v16H3zM3 10h18M8 2v6M16 2v6M8 15l3 3 5-5",
+  "Fitness Enthusiast": "M2 12h5l3-8 4 16 3-8h5",
+  "Social Player": "M3 4h18v13h-9l-6 4v-4H3zM7 10h10",
+  "Rising Talent": "M12 2l3 7 7 1-5 5 1 7-6-4-6 4 1-7-5-5 7-1z",
+  "All-Rounder": "M12 2a10 10 0 1 0 .1 0M2 12h20M12 2v20",
+  "Competitive Athlete": "M5 3h14v7q-7 10-14 0zM12 15v6M6 21h12",
+  "Friendly Challenger": "M2 8l7-3 5 2 3-1 5 2M2 16l7 4 8-7-5-4-4 4"
+};
 
 function PlayerView() {
   const { user } = useAuth();
@@ -449,6 +486,7 @@ function PlayerView() {
                       onClose={() => setConnTab(null)}
                     />
                   )}
+                  {ov.data && <PlayingStyle key={id} info={ov.data} refresh={ov.reload}/>}
                   {isSelf && pct !== undefined && pct < 100 && !dismissedCard && (
                     <div className="item compact flow" role="region" aria-label="Profile completion">
                       <div className="between">

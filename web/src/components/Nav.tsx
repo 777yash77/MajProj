@@ -47,7 +47,7 @@ const PUBLIC_PATHS = [
 export function Workspace({ children }: { children: React.ReactNode }) {
   const { user, loading } = useAuth();
   const path = usePathname();
-  if (loading && ["/teams", "/community", "/contracts", "/discover"].includes(path)) {
+  if (loading && ["/teams", "/community", "/contracts", "/discover", "/challenges", "/standings", "/play", "/clubs"].includes(path)) {
     return (
       <div className="skeleton" role="status">
         Loading account…

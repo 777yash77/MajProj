@@ -142,7 +142,6 @@ export default function RewardsPage() {
           const activeConfirm = r.cosmetics.find((c) => c.code === confirmItem);
           const pendingVoucher = r.voucherCatalog?.find((v) => v.code === confirmVoucher);
           const activeVouchers = (r.vouchers || []).filter((v) => v.status === "ACTIVE");
-          const rupeeWorth = Math.floor(r.coinBalance / 100) * 10;
           const rem = r.reminders;
           return (
             <div className="stack">
@@ -185,15 +184,13 @@ export default function RewardsPage() {
                 </small>
               </section>
 
-              <section className="card pgRedeemHub flow" aria-label="Redeem PlayGrid Coins">
+              {!!r.voucherCatalog?.length && <section className="card pgRedeemHub flow" aria-label="Redeem PlayGrid Coins">
                 <div className="between" style={{ flexWrap: "wrap", gap: 10 }}>
                   <div>
-                    <span className="eyebrow">100 coins = ₹10 turf value · Test mode</span>
-                    <h3 style={{ margin: "4px 0 0" }}>Redeem coins for turf discounts &amp; perks</h3>
+                    <span className="eyebrow">Simulation only</span>
+                    <h3 style={{ margin: "4px 0 0" }}>Test voucher wallet</h3>
                     <small className="muted">
-                      Your <strong>{r.coinBalance} coins</strong> equal up to{" "}
-                      <strong>₹{rupeeWorth}</strong> in direct-venue voucher credit ({activeVouchers.length} active{" "}
-                      {activeVouchers.length === 1 ? "voucher" : "vouchers"}).
+                      {activeVouchers.length} active · No cash value or change to your booking price.
                     </small>
                   </div>
                   <Link href="/bookings" className="btn secondary">
@@ -344,7 +341,7 @@ export default function RewardsPage() {
                     </div>
                   </div>
                 )}
-              </section>
+              </section>}
 
               {celebration &&
                 typeof document !== "undefined" &&
@@ -372,7 +369,7 @@ export default function RewardsPage() {
                       </span>
                       <h2 style={{ margin: "4px 0 0" }}>{celebration.title}</h2>
                       <small className="muted">
-                        Present this code during direct-venue coordination (test mode).
+                        Test code only. No real discount or payment.
                       </small>
                       <div className="pgCelebrateCode">{celebration.voucherCode}</div>
                       <div className="row" style={{ justifyContent: "center", gap: 8 }}>
