@@ -1,7 +1,16 @@
 "use client";
 import { useState } from "react";
-import { Preferences, District, route, goals, court } from "@/lib/sports";
-import { codes } from "@/lib/sports";
+import {
+  Preferences,
+  District,
+  TeamPick,
+  route,
+  goals,
+  goalActions,
+  formatTeamDistance,
+  court,
+  codes,
+} from "@/lib/sports";
 import { Format, label } from "@/lib/data";
 import Link from "next/link";
 import { useAuth } from "@/lib/auth";
@@ -16,7 +25,7 @@ import {
 } from "@/lib/data";
 import { formatInr, formatIst } from "@/lib/api";
 import { Board, Score, VenueCard } from "@/components/Sports";
-import { Empty, Icon, Result, Section, Status } from "@/components/ui";
+import { Crest, Empty, Icon, Result, Section, Status, Tier } from "@/components/ui";
 export default function Home() {
   const { user } = useAuth(),
     prefs = useData<Preferences>(user ? "/me/preferences" : null),
@@ -47,7 +56,7 @@ export default function Home() {
           (relevant.length === 1 ? "&sportFormatId=" + relevant[0].id : "")
       : localVenues,
   );
-  const recommended = useData<{ id: string; name: string; reason: string }[]>(
+  const recommended = useData<TeamPick[]>(
       active && !court(active.code)
         ? "/discovery/teams?open=true&sport=" + active.code
         : null,
@@ -140,69 +149,182 @@ export default function Home() {
         </section>
       )}
       {active && preferences ? (
-        <div className="card flow">
-          <div className="between">
-            <div className="segments">
+        <section className="card pgHubCard" aria-label={court(active.code) ? "Court players nearby" : "Recruiting teams"}>
+          <div className="pgHubTop">
+            <div className="pgSportTabs" role="tablist" aria-label="Preferred sports">
               {preferences.sports.map((s) => (
                 <button
                   key={s.code}
-                  aria-pressed={active.code === s.code}
+                  type="button"
+                  role="tab"
+                  className="pgSportTab"
+                  aria-selected={active.code === s.code}
                   onClick={() => change(s.code)}
                 >
-                  <Icon name={s.code} /> {label(s.code)}
+                  <Icon name={s.code} size={16} />
+                  <span>{label(s.code)}</span>
                 </button>
               ))}
             </div>
-            <Link prefetch={false} href="/onboarding" className="inline">
-              Edit preferences
+            <Link prefetch={false} href="/onboarding" className="pgHubPrefsLink">
+              <Icon name="settings" size={14} /> Edit preferences
             </Link>
           </div>
-          <div className="between">
+
+          <div className="pgHubHeader">
             <div>
-              <h2>
-                {court(active.code) ? "Court players" : "Recruiting teams"}
+              <h2 className="pgHubTitle">
+                {court(active.code)
+                  ? `${label(active.code)} players nearby`
+                  : `Recruiting ${label(active.code)} teams`}
               </h2>
-              <small>
-                {d?.name} · {active.radiusKm || preferences.radiusKm} km
-              </small>
+              <div className="pgHubMeta">
+                <span className="row" style={{ gap: 4 }}>
+                  <Icon name="pin" size={14} />
+                  {d?.name || "Your district"} · Within{" "}
+                  {active.radiusKm || preferences.radiusKm} km
+                </span>
+                {active.goal && (
+                  <span className="pgHubGoalPill">{goals[active.goal]}</span>
+                )}
+              </div>
             </div>
-            <Link prefetch={false} className="btn" href={route(active)}>
-              {active.goal ? goals[active.goal] : "Discover"}{" "}
-              <Icon name="arrow" />
+            <Link prefetch={false} className="btn secondary" href={route(active)}>
+              {active.goal ? goalActions[active.goal] : "Explore"}{" "}
+              <Icon name="arrow" size={15} />
             </Link>
           </div>
+
           {court(active.code) ? (
             <Result
               load={opponents}
-              empty="No compatible players yet. Publish a court invitation to start."
-            >
-              {(items) =>
-                items.slice(0, 3).map((o) => (
+              empty={
+                <div className="pgEmptyAction">
+                  <Icon name="users" size={24} />
+                  <strong>No compatible {label(active.code)} players yet</strong>
+                  <small className="muted">
+                    Publish a court invitation so nearby players can join your session.
+                  </small>
                   <Link
                     prefetch={false}
-                    key={o.userId}
                     href={"/courts?sport=" + active.code}
+                    className="btn lime"
                   >
-                    {o.name} · {o.distanceKm} km
+                    Post court invite
                   </Link>
-                ))
+                </div>
               }
+            >
+              {(items) => (
+                <div className="pgRecruitGrid">
+                  {items.slice(0, 6).map((o) => (
+                    <Link
+                      prefetch={false}
+                      key={o.userId}
+                      href={"/courts?sport=" + active.code}
+                      className="pgRecruitCard"
+                    >
+                      <div className="pgRecruitHead">
+                        <div className="pgMemberMain">
+                          <Crest name={o.name} size={40} />
+                          <div style={{ minWidth: 0 }}>
+                            <strong>{o.name}</strong>
+                            <small className="pgRecruitSub">
+                              {formatTeamDistance(o.distanceKm)}
+                            </small>
+                          </div>
+                        </div>
+                        <span className="pgRecruitBadge">Open</span>
+                      </div>
+                      <div className="pgRecruitFoot">
+                        <span className="muted">{label(active.code)} partner</span>
+                        <span className="pgRecruitCta">
+                          Invite <Icon name="arrow" size={14} />
+                        </span>
+                      </div>
+                    </Link>
+                  ))}
+                </div>
+              )}
             </Result>
           ) : (
             <Result
               load={recommended}
-              empty="No recruiting teams in this radius."
-            >
-              {(items) =>
-                items.slice(0, 3).map((t) => (
-                  <Link prefetch={false} key={t.id} href={"/teams?id=" + t.id}>
-                    <strong>{t.name}</strong> · {t.reason}
-                  </Link>
-                ))
+              empty={
+                <div className="pgEmptyAction">
+                  <Icon name="users" size={24} />
+                  <strong>No recruiting {label(active.code)} teams nearby</strong>
+                  <small className="muted">
+                    Expand your radius in preferences or explore all local squads.
+                  </small>
+                  <div className="row" style={{ gap: 8 }}>
+                    <Link prefetch={false} href={"/find?sport=" + active.code} className="btn secondary">
+                      Browse all teams
+                    </Link>
+                    <Link prefetch={false} href="/onboarding" className="btn lime">
+                      Adjust radius
+                    </Link>
+                  </div>
+                </div>
               }
+            >
+              {(items) => (
+                <div className="pgRecruitGrid">
+                  {items.slice(0, 6).map((t) => {
+                    const positions = t.recruiting?.positions?.trim();
+                    const schedule = t.recruiting?.schedule?.trim();
+                    const exp = t.recruiting?.experience?.trim();
+                    return (
+                      <Link
+                        prefetch={false}
+                        key={t.id}
+                        href={"/teams?id=" + t.id}
+                        className="pgRecruitCard"
+                      >
+                        <div className="pgRecruitHead">
+                          <div className="pgMemberMain">
+                            <Crest name={t.name} size={42} />
+                            <div style={{ minWidth: 0 }}>
+                              <strong>{t.name}</strong>
+                              <small className="pgRecruitSub">
+                                {t.location} · {formatTeamDistance(t.distanceKm)}
+                              </small>
+                            </div>
+                          </div>
+                          {t.tier ? (
+                            <Tier tier={t.tier} />
+                          ) : (
+                            <span className="pgRecruitElo">{t.eloRating} Elo</span>
+                          )}
+                        </div>
+                        <div className="pgRecruitTags">
+                          <span className="pgRecruitBadge">Recruiting</span>
+                          {positions && (
+                            <span className="pgRecruitChip">{positions}</span>
+                          )}
+                          {schedule && (
+                            <span className="pgRecruitChip">{schedule}</span>
+                          )}
+                          {exp && (
+                            <span className="pgRecruitChip">{label(exp)}</span>
+                          )}
+                        </div>
+                        <div className="pgRecruitFoot">
+                          <span className="muted pgRecruitCaptain">
+                            Captain {t.captain}
+                          </span>
+                          <span className="pgRecruitCta">
+                            View team <Icon name="arrow" size={14} />
+                          </span>
+                        </div>
+                      </Link>
+                    );
+                  })}
+                </div>
+              )}
             </Result>
           )}
-        </div>
+        </section>
       ) : (
         user && (
           <Link prefetch={false} href="/onboarding" className="btn">

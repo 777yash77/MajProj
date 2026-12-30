@@ -624,11 +624,17 @@ th {
   gap: 6px;
 }
 .segments button {
-  border-radius: 7px;
-  padding: 11px 14px;
-  font-weight: 800;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  border-radius: 10px;
+  padding: 9px 14px;
+  font-weight: 700;
+  font-size: 0.88rem;
   border: 1px solid var(--line);
   background: var(--surface);
+  cursor: pointer;
 }
 .segments [aria-pressed="true"] {
   border-color: var(--green);
@@ -1926,4 +1932,733 @@ fieldset.compact label:has(input:checked) { color: var(--green); font-weight: 80
 @media (prefers-reduced-motion: no-preference) {
   .contractAction, .pgProfileShell > section + section { animation: pg-fade-up 160ms ease-out; }
   :is(.btn, .inline, .attachBtn):enabled:active { transform: scale(.97); transition: transform 120ms ease-out; }
+}
+
+/* === World-Class Team Profile (FotMob / Strava Clubs / FACEIT inspired) === */
+.pgTeamCard {
+  padding: 0;
+  overflow: hidden;
+}
+.pgTeamHero {
+  position: relative;
+  padding: clamp(22px, 3vw, 34px) clamp(18px, 3vw, 32px) 22px;
+  color: #f8fafc;
+  background-color: #0b1522;
+  background-size: cover;
+  background-position: center 35%;
+  isolation: isolate;
+}
+.pgTeamHero::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    115deg,
+    rgba(8, 15, 25, 0.94) 0%,
+    rgba(8, 15, 25, 0.78) 52%,
+    rgba(8, 15, 25, 0.42) 100%
+  );
+  z-index: -1;
+}
+.pgTeamHeroInner {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: flex-end;
+  gap: 20px;
+}
+.pgTeamIdentity {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  min-width: 0;
+  flex: 1 1 320px;
+}
+.pgTeamCrestFrame {
+  flex-shrink: 0;
+  padding: 4px;
+  border-radius: 18px;
+  background: rgba(255, 255, 255, 0.12);
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  backdrop-filter: blur(6px);
+}
+.pgTeamTitle {
+  font: var(--display);
+  font-size: clamp(1.9rem, 3.8vw, 3rem);
+  line-height: 0.98;
+  color: #ffffff;
+  margin: 0;
+}
+.pgTeamTagline {
+  color: #dbe4ee;
+  font-weight: 600;
+  font-size: 0.95rem;
+  margin-top: 6px;
+}
+.pgTeamMeta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+  margin-top: 10px;
+  font-size: 0.82rem;
+  color: #cbd5e1;
+}
+.pgHeroPill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 10px;
+  border-radius: 999px;
+  font-size: 0.72rem;
+  font-weight: 800;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+  background: rgba(255, 255, 255, 0.14);
+  color: #f8fafc;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+}
+.pgHeroPill.is-open {
+  background: rgba(197, 245, 66, 0.2);
+  color: #d9f99d;
+  border-color: rgba(197, 245, 66, 0.45);
+}
+.pgTeamHeroActions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.pgTeamHeroActions .btn.ghost-dark {
+  background: rgba(255, 255, 255, 0.12);
+  color: #ffffff;
+  border: 1px solid rgba(255, 255, 255, 0.26);
+}
+.pgTeamHeroActions .btn.ghost-dark:hover {
+  background: rgba(255, 255, 255, 0.2);
+}
+.pgStatStrip {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(130px, 100%), 1fr));
+  border-bottom: 1px solid var(--line);
+  background: var(--surface);
+}
+.pgStatCell {
+  padding: 14px 18px;
+  border-right: 1px solid var(--line);
+  display: grid;
+  gap: 3px;
+}
+.pgStatCell:last-child {
+  border-right: 0;
+}
+.pgStatCell small {
+  font-size: 0.72rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--muted);
+}
+.pgStatCell strong {
+  font-size: 1.25rem;
+  font-weight: 800;
+  line-height: 1.2;
+}
+.pgWdl {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 1.1rem;
+  font-weight: 800;
+}
+.pgWdl .is-w { color: var(--green); }
+.pgWdl .is-d { color: var(--muted); }
+.pgWdl .is-l { color: #b91c1c; }
+[data-theme="dark"] .pgWdl .is-l { color: #f87171; }
+.pgTeamTabs {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0 clamp(14px, 3vw, 28px);
+  border-bottom: 1px solid var(--line);
+  overflow-x: auto;
+  scrollbar-width: none;
+  background: var(--surface);
+}
+.pgTeamTabs::-webkit-scrollbar { display: none; }
+.pgTeamTab {
+  position: relative;
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 46px;
+  padding: 12px 14px;
+  font-size: 0.9rem;
+  font-weight: 700;
+  color: var(--muted);
+  white-space: nowrap;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+  border-bottom: 2px solid transparent;
+  transition: color var(--dur-fast) var(--ease-std), border-color var(--dur-fast) var(--ease-std);
+}
+.pgTeamTab:hover { color: var(--ink); }
+.pgTeamTab[aria-selected="true"] {
+  color: var(--green);
+  border-bottom-color: var(--green);
+}
+.pgTeamTabCount {
+  font-size: 0.72rem;
+  font-weight: 800;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: var(--soft);
+  color: var(--green);
+}
+.pgTeamBody {
+  padding: clamp(16px, 2.5vw, 26px) clamp(16px, 3vw, 28px) clamp(20px, 3vw, 30px);
+}
+.pgTeamOverviewGrid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.55fr) minmax(260px, 1fr);
+  gap: 20px;
+  align-items: start;
+}
+.pgSubCard {
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  padding: 18px;
+  display: grid;
+  gap: 14px;
+}
+.pgSubCardHeader {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+}
+.pgSubCardHeader h3 {
+  margin: 0;
+  font-size: 1rem;
+  font-weight: 800;
+}
+.pgKitSwatch {
+  display: inline-block;
+  width: 11px;
+  height: 11px;
+  border-radius: 999px;
+  border: 1.5px solid rgba(255, 255, 255, 0.7);
+  vertical-align: middle;
+}
+.pgRosterGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(285px, 100%), 1fr));
+  gap: 12px;
+}
+.pgTeamOverviewGrid .pgRosterGrid {
+  grid-template-columns: repeat(auto-fill, minmax(min(240px, 100%), 1fr));
+}
+.pgMemberMeta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 6px;
+  margin-top: 2px;
+  font-size: 0.78rem;
+  color: var(--muted);
+  line-height: 1.2;
+}
+.pgBotTag {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 6px;
+  border-radius: 999px;
+  font-size: 0.66rem;
+  font-weight: 700;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  color: var(--muted);
+  white-space: nowrap;
+}
+.pgMemberCard {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 12px 14px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  text-decoration: none;
+  color: inherit;
+  transition: border-color var(--dur-fast) var(--ease-std), transform var(--dur-press) var(--ease-out);
+}
+.pgMemberCard:hover {
+  border-color: var(--green);
+  transform: translateY(-1px);
+}
+.pgMemberMain {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+.pgMemberMain strong {
+  display: block;
+  font-size: 0.92rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.pgRoleTag {
+  flex-shrink: 0;
+  font-size: 0.68rem;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: var(--soft);
+  color: var(--green);
+}
+.pgRoleTag.is-admin {
+  background: #101820;
+  color: #c5f542;
+}
+[data-theme="dark"] .pgRoleTag.is-admin {
+  background: #c5f542;
+  color: #101820;
+}
+.pgRoleTag.is-captain {
+  background: rgba(245, 158, 11, 0.16);
+  color: #b45309;
+}
+[data-theme="dark"] .pgRoleTag.is-captain { color: #fbbf24; }
+.pgRoleTag.is-muted {
+  background: var(--line);
+  color: var(--muted);
+}
+.pgEmptyAction {
+  border: 1px dashed var(--line);
+  border-radius: 12px;
+  padding: 20px 18px;
+  text-align: center;
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+  background: var(--surface);
+}
+.pgQuickActionGrid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+.pgQuickTile {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  text-decoration: none;
+  color: inherit;
+  font-weight: 700;
+  font-size: 0.86rem;
+  transition: border-color var(--dur-fast) var(--ease-std), background-color var(--dur-fast) var(--ease-std);
+}
+.pgQuickTile:hover {
+  border-color: var(--green);
+  background: var(--soft);
+}
+.pgManageLayout {
+  display: grid;
+  grid-template-columns: 220px minmax(0, 1fr);
+  gap: 20px;
+  align-items: start;
+}
+.pgManageRail {
+  display: grid;
+  gap: 6px;
+}
+.pgManageBtn {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  text-align: left;
+  padding: 11px 14px;
+  border-radius: 10px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--muted);
+  font-weight: 700;
+  font-size: 0.88rem;
+  cursor: pointer;
+  transition: background-color var(--dur-fast) var(--ease-std), color var(--dur-fast) var(--ease-std), border-color var(--dur-fast) var(--ease-std);
+}
+.pgManageBtn:hover {
+  background: var(--bg);
+  color: var(--ink);
+}
+.pgManageBtn[aria-pressed="true"] {
+  background: var(--soft);
+  color: var(--green);
+  border-color: rgba(20, 110, 68, 0.28);
+}
+.pgRecruitBanner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px 16px;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+}
+.pgLeaderMeters {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+.pgLeaderRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+}
+.pgPlanGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(180px, 100%), 1fr));
+  gap: 12px;
+}
+.pgPlanCard {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 18px;
+  border-radius: 12px;
+  background: var(--surface);
+  border: 1.5px solid var(--line);
+}
+.pgPlanCard.is-current {
+  border-color: var(--green);
+  background: var(--soft);
+}
+.pgPlanPrice {
+  display: flex;
+  align-items: baseline;
+  gap: 4px;
+}
+.pgPlanPrice strong {
+  font-size: 1.5rem;
+  font-weight: 800;
+  line-height: 1.1;
+}
+.pgPlanPrice span {
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: var(--muted);
+}
+.pgPlanCard .btn {
+  margin-top: auto;
+  width: 100%;
+  justify-content: center;
+}
+.pgFixtureRow {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  text-decoration: none;
+  color: inherit;
+  transition: border-color var(--dur-fast) var(--ease-std);
+}
+.pgFixtureRow:hover { border-color: var(--green); }
+@media (max-width: 860px) {
+  .pgTeamOverviewGrid,
+  .pgManageLayout {
+    grid-template-columns: 1fr;
+  }
+  .pgManageRail {
+    grid-auto-flow: column;
+    grid-auto-columns: max-content;
+    overflow-x: auto;
+    padding-bottom: 4px;
+  }
+  .pgQuickActionGrid,
+  .pgLeaderMeters {
+    grid-template-columns: 1fr;
+  }
+}
+@media (max-width: 520px) {
+  .pgStatStrip {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .pgStatCell {
+    border-right: 0;
+    border-bottom: 1px solid var(--line);
+  }
+  .pgTeamIdentity {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+  .pgTeamHeroActions {
+    width: 100%;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+  .pgTeamHeroActions .btn {
+    width: 100%;
+    justify-content: center;
+    padding-inline: 10px;
+    font-size: 0.84rem;
+    white-space: nowrap;
+  }
+  .pgTeamHeroActions .btn:last-child:nth-child(odd) {
+    grid-column: 1 / -1;
+  }
+}
+
+/* === Home Recruiting / Sport Hub Card === */
+.pgHubCard {
+  display: grid;
+  gap: 18px;
+  padding: clamp(18px, 2.5vw, 24px);
+}
+.pgHubTop {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding-bottom: 14px;
+  border-bottom: 1px solid var(--line);
+}
+.pgSportTabs {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  padding-bottom: 2px;
+}
+.pgSportTabs::-webkit-scrollbar { display: none; }
+.pgSportTab {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 38px;
+  padding: 7px 14px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--muted);
+  font-size: 0.86rem;
+  font-weight: 700;
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    background-color var(--dur-fast) var(--ease-std),
+    color var(--dur-fast) var(--ease-std),
+    border-color var(--dur-fast) var(--ease-std);
+}
+.pgSportTab:hover {
+  color: var(--ink);
+  border-color: var(--green);
+}
+.pgSportTab[aria-selected="true"] {
+  background: var(--nav);
+  color: #ffffff;
+  border-color: var(--nav);
+}
+[data-theme="dark"] .pgSportTab[aria-selected="true"] {
+  background: #c5f542;
+  color: #101820;
+  border-color: #c5f542;
+}
+.pgHubPrefsLink {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 0.82rem;
+  font-weight: 700;
+  color: var(--green);
+  text-decoration: none;
+  white-space: nowrap;
+}
+.pgHubPrefsLink:hover { text-decoration: underline; }
+.pgHubHeader {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 12px;
+}
+.pgHubTitle {
+  margin: 0;
+  font-size: clamp(1.25rem, 2.2vw, 1.55rem);
+  font-weight: 800;
+  letter-spacing: -0.02em;
+}
+.pgHubMeta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 10px;
+  margin-top: 4px;
+  font-size: 0.83rem;
+  color: var(--muted);
+}
+.pgHubGoalPill {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 9px;
+  border-radius: 999px;
+  background: var(--soft);
+  color: var(--green);
+  font-size: 0.72rem;
+  font-weight: 800;
+}
+.pgRecruitGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(260px, 100%), 1fr));
+  gap: 12px;
+}
+.pgMemberMain > :first-child {
+  flex-shrink: 0;
+}
+.pgRecruitCaptain {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.pgRecruitHead .tier,
+.pgRecruitHead > span:last-child {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+.pgRecruitCard {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 15px 16px;
+  border-radius: 14px;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  text-decoration: none;
+  color: inherit;
+  transition:
+    border-color var(--dur-fast) var(--ease-std),
+    transform var(--dur-press) var(--ease-out),
+    background-color var(--dur-fast) var(--ease-std);
+}
+.pgRecruitCard:not(.is-static):hover {
+  border-color: var(--green);
+  background: var(--surface);
+  transform: translateY(-2px);
+}
+.pgRecruitHead {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+.pgRecruitSub {
+  display: block;
+  margin-top: 2px;
+  font-size: 0.78rem;
+  color: var(--muted);
+}
+.pgRecruitElo {
+  flex-shrink: 0;
+  padding: 3px 9px;
+  border-radius: 999px;
+  font-size: 0.72rem;
+  font-weight: 800;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  color: var(--ink);
+  white-space: nowrap;
+}
+.pgRecruitTags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.pgRecruitBadge {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 9px;
+  border-radius: 999px;
+  font-size: 0.7rem;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  background: var(--soft);
+  color: var(--green);
+  white-space: nowrap;
+}
+.pgRecruitChip {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 9px;
+  border-radius: 999px;
+  font-size: 0.74rem;
+  font-weight: 600;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  color: var(--ink);
+}
+.pgRecruitFoot {
+  margin-top: auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+  font-size: 0.78rem;
+}
+.pgRecruitCta {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-weight: 800;
+  color: var(--green);
+  white-space: nowrap;
+}
+.pgRecruitCard:not(.is-static):hover .pgRecruitCta svg {
+  transform: translateX(2px);
+}
+.pgRecruitCta svg {
+  transition: transform var(--dur-fast) var(--ease-out);
+}
+@media (max-width: 520px) {
+  .pgHubHeader .btn {
+    width: 100%;
+    justify-content: center;
+  }
+  .pgSportTab {
+    padding: 6px 11px;
+    font-size: 0.8rem;
+    gap: 5px;
+    min-height: 36px;
+  }
 }

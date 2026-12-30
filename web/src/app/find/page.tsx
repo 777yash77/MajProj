@@ -3,30 +3,23 @@ import Link from "next/link";
 import { Suspense, useState, useEffect } from "react";
 import { useSearchParams } from "next/navigation";
 import { useData, useAction, fields, send, label } from "@/lib/data";
-import { District, Preferences, codes, court } from "@/lib/sports";
+import {
+  District,
+  Preferences,
+  TeamPick,
+  codes,
+  court,
+  formatTeamDistance,
+} from "@/lib/sports";
 import {
   Heading,
   Crest,
   Feedback,
+  Icon,
   Options,
   Result,
   Tier,
 } from "@/components/ui";
-type Pick = {
-  id: string;
-  name: string;
-  sport: string;
-  publicTeamId: string;
-  captain: string;
-  location: string;
-  capacity: number;
-  eloRating: number;
-  recruitmentOpen: boolean;
-  reason: string;
-  tier: string;
-  reliability?: number;
-  sportsmanship?: number;
-};
 export default function Page() {
   return (
     <Suspense>
@@ -54,7 +47,7 @@ function Find() {
     }, 260);
     return () => clearTimeout(t);
   }, [query]);
-  const picks = useData<Pick[]>(
+  const picks = useData<TeamPick[]>(
     "/discovery/teams?" +
       filters +
       "&page=" +
@@ -180,54 +173,69 @@ function Find() {
     </>
   );
 }
-function PickCard({ t }: { t: Pick }) {
+function PickCard({ t }: { t: TeamPick }) {
   const a = useAction();
+  const positions = t.recruiting?.positions?.trim();
+  const schedule = t.recruiting?.schedule?.trim();
+  const exp = t.recruiting?.experience?.trim();
+  const intent = t.recruiting?.intent?.trim();
   return (
-    <article className="card flow">
-      <div className="between">
-        <Link className="row" href={"/teams?id=" + t.id}>
-          <Crest name={t.name} />
-          <div>
-            <h3>{t.name}</h3>
-            <small>
-              {t.publicTeamId} · {label(t.sport)} · {t.location}
+    <article className="card pgRecruitCard is-static">
+      <div className="pgRecruitHead">
+        <Link className="pgMemberMain" href={"/teams?id=" + t.id}>
+          <Crest name={t.name} size={44} />
+          <div style={{ minWidth: 0 }}>
+            <strong>{t.name}</strong>
+            <small className="pgRecruitSub">
+              {t.publicTeamId} · {label(t.sport)} · {t.location} ·{" "}
+              {formatTeamDistance(t.distanceKm)}
             </small>
           </div>
         </Link>
-        {t.tier && <Tier tier={t.tier} />}
+        {t.tier ? (
+          <Tier tier={t.tier} />
+        ) : (
+          <span className="pgRecruitElo">{t.eloRating} Elo</span>
+        )}
       </div>
-      <p>{t.reason}</p>
-      <small>
-        Captain {t.captain} · Plan capacity {t.capacity} · Elo {t.eloRating} ·
-        Reliability {t.reliability ?? "unrated"} · Sportsmanship{" "}
-        {t.sportsmanship ?? "unrated"}
+      <div className="pgRecruitTags">
+        {t.recruitmentOpen && <span className="pgRecruitBadge">Recruiting</span>}
+        {positions && <span className="pgRecruitChip">{positions}</span>}
+        {schedule && <span className="pgRecruitChip">{schedule}</span>}
+        {exp && <span className="pgRecruitChip">{label(exp)}</span>}
+        {intent && <span className="pgRecruitChip">{label(intent)}</span>}
+      </div>
+      <small className="muted">
+        Captain {t.captain} · Capacity {t.capacity} · Elo {t.eloRating}
+        {t.reliability != null ? ` · Reliability ${t.reliability.toFixed(1)}` : ""}
+        {t.sportsmanship != null
+          ? ` · Fair play ${t.sportsmanship.toFixed(1)}`
+          : ""}
       </small>
-      {t.recruitmentOpen ? (
-        <details>
-          <summary>Request membership</summary>
-          <form
-            className="flow"
-            onSubmit={(e) => {
-              e.preventDefault();
-              const v = fields(e.currentTarget);
+      <div className="pgRecruitFoot">
+        {t.recruitmentOpen ? (
+          <Link href={"/teams?id=" + t.id} className="pgRecruitCta">
+            View team profile <Icon name="arrow" size={14} />
+          </Link>
+        ) : (
+          <span className="muted">Recruitment closed</span>
+        )}
+        {t.recruitmentOpen && (
+          <button
+            type="button"
+            className="btn secondary"
+            disabled={a.busy || !!a.note}
+            onClick={() =>
               a.run(async () => {
-                await send("/teams/" + t.id + "/applications", v);
-                return "Sent for captain approval.";
-              });
-            }}
+                await send("/teams/" + t.id + "/applications", {});
+                return "Application sent for team approval.";
+              })
+            }
           >
-            <label>
-              Introduction (optional)
-              <input name="message" maxLength={300} />
-            </label>
-            <button disabled={a.busy || !!a.note} className="btn">
-              Send request
-            </button>
-          </form>
-        </details>
-      ) : (
-        "Recruitment closed"
-      )}
+            {a.note ? "Requested" : "Request to join"}
+          </button>
+        )}
+      </div>
       <Feedback state={a} />
     </article>
   );

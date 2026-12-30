@@ -4,9 +4,11 @@ import Link from "next/link";
 export function Applications({
   id,
   refresh,
+  plain = false,
 }: {
   id: string;
   refresh: () => void;
+  plain?: boolean;
 }) {
   const list = useData<
       {
@@ -18,88 +20,138 @@ export function Applications({
       }[]
     >("/teams/" + id + "/invitations"),
     a = useAction();
+
+  const requestsContent = (
+    <Result load={list}>
+      {(items) => {
+        const pending = items.filter(
+          (x) => x.kind === "APPLICATION" && x.status === "PENDING",
+        );
+        if (!pending.length) {
+          return (
+            <small className="muted">
+              No pending membership requests right now.
+            </small>
+          );
+        }
+        return pending.map((x) => (
+          <div className="pgLeaderRow" key={x.id}>
+            <div>
+              <Link className="inline" href={"/profile?id=" + x.userId}>
+                Applicant profile →
+              </Link>
+              {x.message && (
+                <small style={{ display: "block", marginTop: 4 }}>
+                  {x.message}
+                </small>
+              )}
+            </div>
+            <div className="row" style={{ gap: 6 }}>
+              {[true, false].map((accept) => (
+                <button
+                  type="button"
+                  key={String(accept)}
+                  className={accept ? "btn lime" : "btn secondary"}
+                  disabled={a.busy}
+                  onClick={() =>
+                    a.run(async () => {
+                      await send(
+                        "/teams/invitations/" + x.id + "/respond",
+                        { accept },
+                      );
+                      list.reload();
+                      refresh();
+                      return accept ? "Player approved." : "Request rejected.";
+                    })
+                  }
+                >
+                  {accept ? "Approve" : "Reject"}
+                </button>
+              ))}
+            </div>
+          </div>
+        ));
+      }}
+    </Result>
+  );
+
+  const recruitmentForm = (
+    <form
+      className="flow"
+      onSubmit={(e) => {
+        e.preventDefault();
+        const data = fields(e.currentTarget);
+        a.run(async () => {
+          await send("/discovery/teams/" + id, data, "PUT");
+          return "Recruitment details updated.";
+        });
+      }}
+    >
+      <div className="two">
+        <label>
+          Experience
+          <select name="experience">
+            <option value="">All levels</option>
+            {["BEGINNER", "INTERMEDIATE", "ADVANCED", "COMPETITIVE"].map(
+              (x) => (
+                <option key={x}>{x}</option>
+              ),
+            )}
+          </select>
+        </label>
+        <label>
+          Style
+          <select name="intent">
+            <option>FRIENDLY</option>
+            <option>COMPETITIVE</option>
+          </select>
+        </label>
+      </div>
+      <div className="two">
+        <label>
+          Open positions
+          <input name="positions" maxLength={120} placeholder="e.g. Keeper, Defender" />
+        </label>
+        <label>
+          Playing schedule
+          <input name="schedule" maxLength={120} placeholder="e.g. Weekday evenings" />
+        </label>
+      </div>
+      <button className="btn lime" style={{ width: "fit-content" }}>
+        Publish details
+      </button>
+    </form>
+  );
+
+  if (plain) {
+    return (
+      <div className="stack">
+        <div className="pgSubCard">
+          <div className="pgSubCardHeader">
+            <h3>Pending membership requests</h3>
+          </div>
+          {requestsContent}
+        </div>
+        <div className="pgSubCard">
+          <div className="pgSubCardHeader">
+            <h3>Discovery listing details</h3>
+          </div>
+          {recruitmentForm}
+        </div>
+        <Feedback state={a} />
+      </div>
+    );
+  }
+
   return (
     <>
       <details>
         <summary>Membership requests</summary>
-        <Result load={list}>
-          {(items) =>
-            items
-              .filter((x) => x.kind === "APPLICATION" && x.status === "PENDING")
-              .map((x) => (
-                <div className="item flow" key={x.id}>
-                  <Link className="inline" href={"/profile?id=" + x.userId}>
-                    Applicant profile →
-                  </Link>
-                  {x.message}
-                  <div className="row">
-                    {[true, false].map((accept) => (
-                      <button
-                        type="button"
-                        key={String(accept)}
-                        className="btn"
-                        disabled={a.busy}
-                        onClick={() =>
-                          a.run(async () => {
-                            await send(
-                              "/teams/invitations/" + x.id + "/respond",
-                              { accept },
-                            );
-                            list.reload();
-                            refresh();
-                          })
-                        }
-                      >
-                        {accept ? "Approve" : "Reject"}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              ))
-          }
-        </Result>
+        {requestsContent}
       </details>
       <details>
         <summary>Recruitment details</summary>
-        <form
-          className="flow"
-          onSubmit={(e) => {
-            e.preventDefault();
-            const data = fields(e.currentTarget);
-            a.run(async () => {
-              await send("/discovery/teams/" + id, data, "PUT");
-              return "Recruitment details updated.";
-            });
-          }}
-        >
-          <label>
-            Experience
-            <select name="experience">
-              <option value="">All levels</option>
-              {["BEGINNER", "INTERMEDIATE", "ADVANCED", "COMPETITIVE"].map(
-                (x) => (
-                  <option key={x}>{x}</option>
-                ),
-              )}
-            </select>
-          </label>
-          <label>
-            Style
-            <select name="intent">
-              <option>FRIENDLY</option>
-              <option>COMPETITIVE</option>
-            </select>
-          </label>
-          <label>
-            Open positions
-            <input name="positions" maxLength={120} />
-          </label>
-          <label>
-            Playing schedule
-            <input name="schedule" maxLength={120} />
-          </label>
-          <button className="btn">Publish details</button>
-        </form>
+        {recruitmentForm}
       </details>
       <Feedback state={a} />
     </>
