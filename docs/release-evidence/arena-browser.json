@@ -1,0 +1,72 @@
+{
+  "browser": "159.0.8154.113",
+  "stats": [
+    {
+      "width": 360,
+      "height": 800,
+      "route": "standings",
+      "overflow": 0,
+      "dcl": 104,
+      "scripts": 10,
+      "paint": 124,
+      "images": 0,
+      "apiCount": 5
+    },
+    {
+      "width": 360,
+      "height": 800,
+      "route": "profile",
+      "overflow": 0,
+      "dcl": 874,
+      "scripts": 8,
+      "paint": 824,
+      "images": 0,
+      "apiCount": 4
+    },
+    {
+      "width": 800,
+      "height": 360,
+      "route": "messages",
+      "overflow": 0,
+      "dcl": 778,
+      "scripts": 9,
+      "paint": 768,
+      "images": 0,
+      "apiCount": 7
+    },
+    {
+      "width": 768,
+      "height": 1024,
+      "route": "teams",
+      "overflow": 0,
+      "dcl": 675,
+      "scripts": 11,
+      "paint": 692,
+      "images": 0,
+      "apiCount": 7
+    },
+    {
+      "width": 1366,
+      "height": 768,
+      "route": "community",
+      "overflow": 0,
+      "dcl": 308,
+      "scripts": 12,
+      "paint": 352,
+      "images": 4,
+      "apiCount": 5
+    },
+    {
+      "width": 1366,
+      "height": 768,
+      "route": "home",
+      "overflow": 0,
+      "dcl": 908,
+      "scripts": 8,
+      "paint": 624,
+      "images": 9,
+      "apiCount": 15
+    }
+  ],
+  "seen": []
+}

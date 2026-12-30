@@ -1,0 +1,54 @@
+{
+  "before": {
+    "browser": "159.0.8154.113",
+    "samples": [
+      {
+        "trial": 1,
+        "likeSettledMs": 546,
+        "apiMs": 44,
+        "scrollShift": 0,
+        "heapAfterGc": 5326208
+      },
+      {
+        "trial": 2,
+        "likeSettledMs": 372,
+        "apiMs": 14,
+        "scrollShift": 0,
+        "heapAfterGc": 5310644
+      },
+      {
+        "trial": 3,
+        "likeSettledMs": 523,
+        "apiMs": 21,
+        "scrollShift": 0,
+        "heapAfterGc": 5177288
+      }
+    ]
+  },
+  "after": {
+    "browser": "159.0.8154.113",
+    "samples": [
+      {
+        "trial": 1,
+        "likeSettledMs": 285,
+        "apiMs": 37,
+        "scrollShift": 0,
+        "heapAfterGc": 5260128
+      },
+      {
+        "trial": 2,
+        "likeSettledMs": 100,
+        "apiMs": 24,
+        "scrollShift": 0,
+        "heapAfterGc": 5285412
+      },
+      {
+        "trial": 3,
+        "likeSettledMs": 107,
+        "apiMs": 38,
+        "scrollShift": 0,
+        "heapAfterGc": 5063932
+      }
+    ]
+  }
+}
