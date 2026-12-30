@@ -286,11 +286,17 @@ class ReleaseCertificationIntegrationTest {
                 "VALUES (?, ?, ?, ?, ?, ?, ?, 'FRIENDLY', FALSE, ?, ?, 'IN_PROGRESS', ?, ?)",
                 fixId, "PG-D-" + UUID.randomUUID().toString().substring(0, 8), v.getId(), r.getId(), fmt, t.getId(), tOpp.getId(),
                 java.sql.Timestamp.from(now.minusSeconds(3600)), java.sql.Timestamp.from(now), java.sql.Timestamp.from(now), java.sql.Timestamp.from(now));
-        runAs(admin, Set.of("PLAYER"), () -> matchController.submitScore(fixId, new MatchController.SubmitScoreRequest(t.getId(), 3, 1, "Won")));
-        runAs(opp, Set.of("PLAYER"), () -> matchController.submitScore(fixId, new MatchController.SubmitScoreRequest(tOpp.getId(), 2, 2, "Draw")));
+        runAs(admin, Set.of("PLAYER"), () -> assertThrows(ApiException.class, () ->
+                matchController.submitScore(fixId, new MatchController.SubmitScoreRequest(t.getId(), 3, 1, "No attendance"))));
+        jdbc.update("""
+                INSERT INTO fixture_attendance (id,fixture_id,team_id,user_id,method)
+                VALUES (UUID(),?,?,?,'QR_CODE'),(UUID(),?,?,?,'QR_CODE')
+                """,fixId,t.getId(),admin,fixId,tOpp.getId(),opp);
+        runAs(admin, Set.of("PLAYER"), () -> matchController.submitScore(fixId, new MatchController.SubmitScoreRequest(t.getId(), 3, 1, "Won",List.of(admin,opp))));
+        runAs(opp, Set.of("PLAYER"), () -> matchController.submitScore(fixId, new MatchController.SubmitScoreRequest(tOpp.getId(), 2, 2, "Draw",List.of(opp,admin))));
         // Once DISPUTED, further score submissions MUST be rejected and dispute count stays 1!
         runAs(opp, Set.of("PLAYER"), () -> assertThrows(ApiException.class, () ->
-                matchController.submitScore(fixId, new MatchController.SubmitScoreRequest(tOpp.getId(), 1, 2, "Won"))));
+                matchController.submitScore(fixId, new MatchController.SubmitScoreRequest(tOpp.getId(), 1, 2, "Won",List.of(opp,admin)))));
         Integer openCount = jdbc.queryForObject("SELECT COUNT(*) FROM result_disputes WHERE fixture_id=? AND status='OPEN'", Integer.class, fixId);
         assertEquals(1, openCount, "Duplicate discrepant submissions must not duplicate OPEN disputes!");
     }

@@ -581,13 +581,17 @@ class PlayGridIntegrationTest {
             matchController.checkIn(rankedFix, new MatchController.CheckInRequest(teamA.getId(), codeHolder[0], false, null));
             assertThrows(ApiException.class, () -> matchController.checkIn(rankedFix, new MatchController.CheckInRequest(teamA.getId(), codeHolder[0], false, null)));
         });
+        runAs(extra12, Set.of("PLAYER"), () -> matchController.checkIn(rankedFix,
+                new MatchController.CheckInRequest(teamA.getId(), codeHolder[0], false, null)));
         runAs(capB, Set.of("PLAYER"), () -> matchController.checkIn(rankedFix,
                 new MatchController.CheckInRequest(teamB.getId(), codeHolder[0], false, null)));
         runAs(capA, Set.of("PLAYER"), () -> {
-            matchController.submitScore(rankedFix, new MatchController.SubmitScoreRequest(teamA.getId(), 3, 1, "A view",List.of(capA)));
+            assertThrows(ApiException.class, () -> matchController.submitScore(rankedFix,
+                    new MatchController.SubmitScoreRequest(teamA.getId(), 3, 1, "One side",List.of(capA))));
+            matchController.submitScore(rankedFix, new MatchController.SubmitScoreRequest(teamA.getId(), 3, 1, "A view",List.of(capA,capB)));
         });
         runAs(capB, Set.of("PLAYER"), () -> {
-            var res = matchController.submitScore(rankedFix, new MatchController.SubmitScoreRequest(teamB.getId(), 1, 2, "B view",List.of(capA,capB)));
+            var res = matchController.submitScore(rankedFix, new MatchController.SubmitScoreRequest(teamB.getId(), 1, 2, "B view",List.of(capA,capB,extra12)));
             assertEquals("DISPUTED", res.get("status"));
         });
         runAs(mod, Set.of("PLAYER", "MODERATOR"), () -> {
@@ -596,9 +600,9 @@ class PlayGridIntegrationTest {
         });
         runAs(capB, Set.of("PLAYER"), () -> {
             assertThrows(ApiException.class, () -> matchController.submitScore(rankedFix,
-                    new MatchController.SubmitScoreRequest(teamB.getId(), 3, 1, "Cannot rewrite",List.of(capA))));
+                    new MatchController.SubmitScoreRequest(teamB.getId(), 3, 1, "Cannot rewrite",List.of(capA,capB))));
             var review = matchController.submitScore(rankedFix,
-                    new MatchController.SubmitScoreRequest(teamB.getId(), 1, 2, "Bench correction",List.of(capA)));
+                    new MatchController.SubmitScoreRequest(teamB.getId(), 1, 2, "Bench correction",List.of(capB,capA)));
             assertEquals(false, review.get("participantDispute"));
             assertEquals("DISPUTED", review.get("status"));
         });
@@ -610,7 +614,7 @@ class PlayGridIntegrationTest {
             String games = "SELECT verified_assigned_games FROM district_standings WHERE team_id=? AND season_id=?";
             assertEquals(1, jdbc.queryForObject(games,Integer.class,teamA.getId(),currentSeason));
             assertEquals(0, jdbc.queryForObject(games,Integer.class,teamA.getId(),otherSeason));
-            assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM fixture_participants WHERE fixture_id=? AND user_id=?",Integer.class,rankedFix,capB));
+            assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM fixture_participants WHERE fixture_id=? AND user_id=?",Integer.class,rankedFix,extra12));
             // Correct score -> player stats MUST stay appearances=1, wins=1, win_rate_pct=100.0 (NO double-count!)
             matchController.moderatorResolve(rankedFix, new MatchController.ResolveScoreRequest(4, 1, "Corrected final goal"));
             assertEquals(1, jdbc.queryForObject("SELECT appearances FROM verified_player_stats WHERE user_id = ?", Integer.class, capA));

@@ -44,19 +44,16 @@ public class ParticipationService {
         if (selected.size()!=distinct.size() || actual.size()!=selected.size()) {
             throw ApiException.badRequest("INELIGIBLE_PARTICIPANT","Select each checked-in participant once.");
         }
-        int required = db.queryForObject("SELECT COALESCE(players_per_side,0) FROM fixtures WHERE id=?",Integer.class,id);
-        if (required > 0 && actual.stream().map(Entry::teamId).distinct().count()!=2) {
+        if (actual.stream().map(Entry::teamId).distinct().count()!=2) {
             throw ApiException.badRequest("CONFIRM_PARTICIPANTS","Confirm who played for both teams.");
-        }
-        if (required == 0 && !eligible.isEmpty() && selected.isEmpty()) {
-            throw ApiException.badRequest("CONFIRM_PARTICIPANTS","Confirm who played before reporting a result.");
         }
         return JsonUtils.toJson(selected.stream().sorted().toList());
     }
 
     public boolean disagree(UUID id) {
         var votes = db.queryForList("SELECT score_detail_json FROM score_submissions WHERE fixture_id=?",String.class,id);
-        return votes.size()==2 && !votes.get(0).equals(votes.get(1));
+        // Pre-V22 score rows have an object placeholder instead of an actual player list.
+        return votes.size()==2 && (!votes.get(0).equals(votes.get(1)) || !votes.get(0).startsWith("["));
     }
 
     public void record(UUID id) {
@@ -71,6 +68,9 @@ public class ParticipationService {
                     SELECT COUNT(DISTINCT s.submitted_by_user_id) FROM score_submissions s
                     WHERE s.fixture_id=a.fixture_id AND JSON_CONTAINS(s.score_detail_json,JSON_QUOTE(a.user_id)))
                 """,id);
+        if (db.queryForObject("SELECT COUNT(DISTINCT team_id) FROM fixture_participants WHERE fixture_id=? AND source='MUTUAL'",
+                Integer.class,id) != 2)
+            throw ApiException.conflict("PARTICIPANT_DISPUTE","Both sides must confirm actual participants from both teams.");
     }
 
     public void changed(UUID id) {
