@@ -416,7 +416,7 @@ public class PlayerController {
             return null;
         }
         PlayerStatsDto stats = null;
-        if (p.isShowStatsPublic()) {
+        if (p.isShowStatsPublic() || CurrentUser.getOptional().filter(v -> v.userId().equals(p.getUserId())).isPresent()) {
             var rows = jdbc.query(
                     "SELECT appearances, guest_appearances, wins, draws, losses, win_rate_pct FROM verified_player_stats WHERE user_id = ?",
                     (rs, i) -> new PlayerStatsDto(rs.getInt("appearances"), rs.getInt("guest_appearances"),

@@ -360,8 +360,7 @@ public class TeamService {
 
     public boolean isOfficialRepresentative(UUID teamId, UUID userId) {
         Team team = teamRepo.findById(teamId).orElse(null);
-        if (team == null) return false;
-        if (team.getCaptainUserId().equals(userId)) return true;
+        if (team == null || !"ACTIVE".equals(team.getStatus())) return false;
         return memberRepo.findByTeamIdAndUserIdAndStatus(teamId, userId, "ACTIVE")
                 .map(m -> m.isPermanent() && List.of("ADMIN", "CO_ADMIN", "CAPTAIN").contains(m.getRole()))
                 .orElse(false);
@@ -374,7 +373,8 @@ public class TeamService {
     }
 
     public void requireCaptain(Team team, UUID userId) {
-        if (!team.getCaptainUserId().equals(userId)) {
+        if (!team.getCaptainUserId().equals(userId) || !memberRepo.findByTeamIdAndUserIdAndStatus(team.getId(), userId, "ACTIVE")
+                .map(m -> m.isPermanent() && "ADMIN".equals(m.getRole())).orElse(false)) {
             throw ApiException.forbidden("ADMIN_REQUIRED", "Only the team admin can perform this action");
         }
     }

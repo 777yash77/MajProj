@@ -461,15 +461,7 @@ public class ContractController {
                 throw ApiException.badRequest("SELF_APPLICATION", "Your team cannot apply to its own contract.");
             }
             teamService.requireOfficialRepresentative(teamService.requireTeam(applicantTeamId), me.userId());
-            if (c.orgTeamId != null) {
-                Integer shared = jdbc.queryForObject("""
-                        SELECT COUNT(*) FROM team_memberships a JOIN team_memberships b ON a.user_id = b.user_id
-                        WHERE a.team_id = ? AND b.team_id = ? AND a.status = 'ACTIVE' AND b.status = 'ACTIVE'
-                        """, Integer.class, c.orgTeamId, applicantTeamId);
-                if (shared != null && shared > 0) {
-                    throw ApiException.conflict("SHARED_PLAYER", "Teams share an active member and cannot contract against each other.");
-                }
-            }
+            requireSeparateTeams(c.orgTeamId, applicantTeamId);
         }
         Integer dup = jdbc.queryForObject("""
                 SELECT COUNT(*) FROM contract_applications
@@ -517,6 +509,10 @@ public class ContractController {
         }
         UUID oppUserId = (UUID) apps.get(0)[0];
         UUID oppTeamId = (UUID) apps.get(0)[1];
+        if (oppTeamId != null) {
+            teamService.requireOfficialRepresentative(teamService.requireTeam(oppTeamId), oppUserId);
+            requireSeparateTeams(c.orgTeamId, oppTeamId);
+        }
         Instant now = clock.instant();
         jdbc.update("UPDATE contract_applications SET status='SELECTED', updated_at=? WHERE id=?", java.sql.Timestamp.from(now), appId);
         jdbc.update("UPDATE contract_applications SET status='SUPERSEDED', updated_at=? WHERE contract_id=? AND id<>? AND status IN ('PENDING','NEGOTIATING')",
@@ -633,6 +629,7 @@ public class ContractController {
                 SELECT COUNT(DISTINCT side) FROM contract_acceptances WHERE contract_id=? AND version_number=?
                 """, Integer.class, id, c.currentVersion);
         if (both != null && both >= 2) {
+            if (c.oppTeamId != null) requireSeparateTeams(c.orgTeamId, c.oppTeamId);
             String next = (c.venueConfirmed || "OPPONENT_FIRST".equals(c.contractType) && c.venueId == null)
                     ? ("OPPONENT_FIRST".equals(c.contractType) && !c.venueConfirmed ? "AWAITING_VENUE_CONFIRMATION" : "CONFIRMED")
                     : "AWAITING_VENUE_CONFIRMATION";
@@ -857,6 +854,14 @@ public class ContractController {
                 WHERE status IN ('DRAFT','OPEN','NEGOTIATING','AWAITING_ACCEPTANCE','AWAITING_VENUE_CONFIRMATION')
                 AND expires_at<=? LIMIT 200
                 """,java.sql.Timestamp.from(clock.instant()));
+    }
+
+    private void requireSeparateTeams(UUID host, UUID opponent) {
+        if (!jdbc.queryForList("""
+                SELECT 1 FROM team_memberships a JOIN team_memberships b ON a.user_id=b.user_id
+                WHERE a.team_id=? AND b.team_id=? AND a.status='ACTIVE' AND b.status='ACTIVE' LIMIT 1
+                """, host, opponent).isEmpty())
+            throw ApiException.conflict("SHARED_PLAYER", "Teams share an active member and cannot contract against each other.");
     }
 
     private boolean represents(UUID actor, UUID original, UUID team) {

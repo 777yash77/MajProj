@@ -851,6 +851,9 @@ class PlayGridIntegrationTest {
         var v1=new com.playgrid.contract.api.ContractController.AcceptContractRequest(1);
         var v2=new com.playgrid.contract.api.ContractController.AcceptContractRequest(2);
         runAs(a,Set.of("PLAYER"),()->{
+            jdbc.update("UPDATE team_memberships SET status='LEFT' WHERE team_id=? AND user_id=?", v, b);
+            assertThrows(ApiException.class, () -> contractApi.selectOpponent(offer[0],offer[1]));
+            jdbc.update("UPDATE team_memberships SET status='ACTIVE' WHERE team_id=? AND user_id=?", v, b);
             contractApi.selectOpponent(offer[0],offer[1]);
             contractApi.accept(offer[0],v1);
             assertThrows(ApiException.class,()->contractApi.accept(offer[0],v1));
