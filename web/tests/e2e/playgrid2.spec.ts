@@ -62,11 +62,7 @@ test("Cricket, community actions and responsive screens", async ({ page }) => {
   test.setTimeout(90000);
   await captain(page, "Captain A");
   await page.goto("/play?sport=CRICKET");
-  await expect(
-    page
-      .getByRole("combobox", { name: "Sport", exact: true })
-      .locator("option:checked"),
-  ).toHaveText("Cricket");
+  await expect(page.getByRole("radio",{name:/Cricket/i}).first()).toHaveAttribute("aria-checked","true");
   await page.getByLabel("Players per side").fill("8");
   await page.goto("/community");
   const article = page.locator("article.story").first();

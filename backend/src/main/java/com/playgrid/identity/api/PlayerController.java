@@ -158,6 +158,34 @@ public class PlayerController {
         return profile;
     }
 
+    private static final List<String> STYLES = List.of("Fierce Competitor",
+            "Cool and Composed",
+            "Tactical Thinker",
+            "Team Player",
+            "Here for Fun",
+            "Weekend Warrior",
+            "Fitness Enthusiast",
+            "Social Player",
+            "Rising Talent",
+            "All-Rounder",
+            "Competitive Athlete",
+            "Friendly Challenger");
+
+    @PutMapping("/me/profile/styles")
+    @Transactional
+    public List<String> saveStyles(@RequestBody List<String> labels) {
+        UUID actor = CurrentUser.require().userId();
+        if (labels.size()>3 || new java.util.HashSet<>(labels).size()!=labels.size()
+                || labels.stream().anyMatch(s -> s==null || !STYLES.contains(s)))
+            throw ApiException.badRequest("INVALID_STYLES","Choose a primary style and up to two different additional styles.");
+        if (labels.isEmpty()) jdbc.update("DELETE FROM player_styles WHERE user_id=?", actor);
+        else jdbc.update("""
+                INSERT INTO player_styles(user_id,labels) VALUES (?,?) AS incoming
+                ON DUPLICATE KEY UPDATE labels=incoming.labels
+                """,actor,String.join(",",labels));
+        return labels;
+    }
+
     @GetMapping("/players/{userId}/overview")
     public Map<String, Object> overview(@PathVariable UUID userId) {
         UUID viewer = CurrentUser.getOptional().map(p -> p.userId()).orElse(null);
@@ -210,16 +238,46 @@ public class PlayerController {
                     "awayScore", r.getInt("away_score"),
                     "status", r.getString("status"),
                     "startAt", r.getTimestamp("start_at").toInstant().toString()), userId);
-        Integer followers = jdbc.queryForObject("SELECT COUNT(*) FROM social_follows WHERE kind='PLAYER' AND target_id=?", Integer.class, userId);
-        Integer followingCount = jdbc.queryForObject("SELECT COUNT(*) FROM social_follows WHERE user_id=?", Integer.class, userId);
-        boolean isFollowing = viewer != null && Boolean.TRUE.equals(jdbc.queryForObject(
+        Integer followers = jdbc.queryForObject("""
+                SELECT COUNT(*) FROM social_follows sf
+                WHERE sf.kind='PLAYER' AND sf.target_id=?
+                  AND (CAST(? AS CHAR(36) CHARACTER SET ascii) COLLATE ascii_bin IS NULL OR NOT EXISTS (
+                      SELECT 1 FROM user_blocks b
+                      WHERE (b.blocker_id=? AND b.blocked_id=sf.user_id)
+                         OR (b.blocked_id=? AND b.blocker_id=sf.user_id)
+                  ))
+                """, Integer.class, userId, viewer, viewer, viewer);
+        Integer followingCount = jdbc.queryForObject("""
+                SELECT COUNT(*) FROM social_follows sf
+                WHERE sf.user_id=?
+                  AND (sf.kind<>'PLAYER' OR CAST(? AS CHAR(36) CHARACTER SET ascii) COLLATE ascii_bin IS NULL OR NOT EXISTS (
+                      SELECT 1 FROM user_blocks b
+                      WHERE (b.blocker_id=? AND b.blocked_id=sf.target_id)
+                         OR (b.blocked_id=? AND b.blocker_id=sf.target_id)
+                  ))
+                """, Integer.class, userId, viewer, viewer, viewer);
+        boolean isFollowing = viewer != null && !isSelf && Boolean.TRUE.equals(jdbc.queryForObject(
                 "SELECT EXISTS(SELECT 1 FROM social_follows WHERE user_id=? AND kind='PLAYER' AND target_id=?)",
                 Boolean.class, viewer, userId));
-        return Map.of("privateProfile", false, "posts", posts, "matches", matches,
-                "sports",sports,"memberships",memberships,"achievements",achievements,
-                "followers", followers == null ? 0 : followers,
-                "followingCount", followingCount == null ? 0 : followingCount,
-                "isFollowing", isFollowing);
+        boolean followsYou = viewer != null && !isSelf && Boolean.TRUE.equals(jdbc.queryForObject(
+                "SELECT EXISTS(SELECT 1 FROM social_follows WHERE user_id=? AND kind='PLAYER' AND target_id=?)",
+                Boolean.class, userId, viewer));
+        var out = new java.util.LinkedHashMap<String, Object>();
+        var styles = jdbc.queryForList("SELECT labels FROM player_styles WHERE user_id=?",String.class,userId);
+        out.put("styles",styles.isEmpty()?List.of():List.of(styles.get(0).split(",")));
+        if (isSelf) out.put("styleOptions",STYLES);
+        out.put("privateProfile", false);
+        out.put("posts", posts);
+        out.put("matches", matches);
+        out.put("sports", sports);
+        out.put("memberships", memberships);
+        out.put("achievements", achievements);
+        out.put("followers", followers == null ? 0 : followers);
+        out.put("followingCount", followingCount == null ? 0 : followingCount);
+        out.put("isFollowing", isFollowing);
+        out.put("followsYou", followsYou);
+        out.put("mutual", isFollowing && followsYou);
+        return out;
     }
 
     @GetMapping("/players/{userId}")

@@ -119,7 +119,14 @@ function ChallengeRow({ c, sport, reload }: { c: Challenge; sport?: string; relo
     }>(open ? base : null),
     mine = useData<Team[]>(open ? "/teams/mine" : null),
     host = mine.data?.some((t) => t.id === c.hostTeamId && t.canManage),
-    eligible = mine.data?.filter(t=>t.canManage && t.sportFormatId === c.sportFormatId && t.id!==c.hostTeamId);
+    hostTeam = mine.data?.find((t) => t.id === c.hostTeamId),
+    eligible = mine.data?.filter(
+      (t) =>
+        t.canManage &&
+        t.id !== c.hostTeamId &&
+        (t.sportFormatId === c.sportFormatId ||
+          (hostTeam?.sportId && t.sportId === hostTeam.sportId)),
+    );
   function act(path: string, data?: unknown) {
     a.run(async () => {
       const result=await send<{fixtureId?:string}>(base + path, data);

@@ -1,7 +1,8 @@
 "use client";
 import { useState } from "react";
+import { createPortal } from "react-dom";
 import Link from "next/link";
-import { formatIst } from "@/lib/api";
+import { formatInr, formatIst } from "@/lib/api";
 import { useData, useAction, send, label } from "@/lib/data";
 import { Heading, Feedback, Result, Status, Icon, RankEmblem } from "@/components/ui";
 
@@ -50,6 +51,17 @@ type RewardSummary = {
     owned: boolean;
     equipped: boolean;
   }[];
+  voucherCatalog: {
+    code: string;
+    category: string;
+    title: string;
+    description: string;
+    coinCost: number;
+    valuePaise: number;
+    validDays: number;
+    testMode: boolean;
+  }[];
+  vouchers: Voucher[];
   history: {
     id: string;
     txType: string;
@@ -76,13 +88,37 @@ type RewardSummary = {
   };
 };
 
+type Voucher = {
+  id: string;
+  voucherCode: string;
+  catalogCode: string;
+  title: string;
+  category: string;
+  coinsSpent: number;
+  valuePaise: number;
+  status: string;
+  createdAt: string;
+  expiresAt: string;
+  usedAt?: string | null;
+  testMode: boolean;
+};
+
 export default function RewardsPage() {
   const data = useData<RewardSummary>("/rewards/me");
   const a = useAction();
   const [confirmItem, setConfirmItem] = useState<string | null>(null);
+  const [confirmVoucher, setConfirmVoucher] = useState<string | null>(null);
+  const [celebration, setCelebration] = useState<Voucher | null>(null);
+  const [copiedCode, setCopiedCode] = useState<string | null>(null);
   const [tz, setTz] = useState("");
   const [quietStart, setQuietStart] = useState<string>("");
   const [quietEnd, setQuietEnd] = useState<string>("");
+
+  function copyCode(code: string) {
+    navigator.clipboard?.writeText(code).catch(() => {});
+    setCopiedCode(code);
+    setTimeout(() => setCopiedCode((c) => (c === code ? null : c)), 1800);
+  }
 
   return (
     <>
@@ -104,6 +140,8 @@ export default function RewardsPage() {
               ? 100
               : Math.min(100, Math.round((r.xpTotal / r.nextLevelXp) * 100));
           const activeConfirm = r.cosmetics.find((c) => c.code === confirmItem);
+          const pendingVoucher = r.voucherCatalog?.find((v) => v.code === confirmVoucher);
+          const activeVouchers = (r.vouchers || []).filter((v) => v.status === "ACTIVE");
           const rem = r.reminders;
           return (
             <div className="stack">
@@ -141,10 +179,220 @@ export default function RewardsPage() {
                     <div className="pgCompletionFill" style={{ width: `${xpPct}%` }} />
                   </div>
                 </div>
-                <small>
-                  <Icon name="verify" size={14} /> {r.notice}
+                <small className="pgInlineNote">
+                  <Icon name="verify" size={14} /> <span>{r.notice}</span>
                 </small>
               </section>
+
+              {!!r.voucherCatalog?.length && <section className="card pgRedeemHub flow" aria-label="Redeem PlayGrid Coins">
+                <div className="between" style={{ flexWrap: "wrap", gap: 10 }}>
+                  <div>
+                    <span className="eyebrow">Simulation only</span>
+                    <h3 style={{ margin: "4px 0 0" }}>Test voucher wallet</h3>
+                    <small className="muted">
+                      {activeVouchers.length} active · No cash value or change to your booking price.
+                    </small>
+                  </div>
+                  <Link href="/bookings" className="btn secondary">
+                    <Icon name="venueBooking" size={16} /> My bookings
+                  </Link>
+                </div>
+
+                {pendingVoucher && (
+                  <div className="pgConfirmBanner" role="alertdialog" aria-label="Confirm voucher redemption">
+                    <div>
+                      <strong>Redeem {pendingVoucher.title}?</strong>
+                      <small style={{ display: "block" }}>
+                        Spends <strong>{pendingVoucher.coinCost} coins</strong> · Balance after:{" "}
+                        <strong>{Math.max(0, r.coinBalance - pendingVoucher.coinCost)}</strong> · Valid{" "}
+                        {pendingVoucher.validDays} days (direct-venue test voucher).
+                      </small>
+                    </div>
+                    <div className="row" style={{ gap: 8 }}>
+                      <button
+                        type="button"
+                        className="btn secondary"
+                        onClick={() => setConfirmVoucher(null)}
+                      >
+                        Cancel
+                      </button>
+                      <button
+                        type="button"
+                        className="btn lime"
+                        disabled={a.busy || r.coinBalance < pendingVoucher.coinCost}
+                        onClick={() =>
+                          a.run(async () => {
+                            const res = await send<{ voucher: Voucher; coinBalance: number }>(
+                              `/rewards/vouchers/${pendingVoucher.code}/redeem`,
+                              { idempotencyKey: `web-vch:${pendingVoucher.code}:${crypto.randomUUID()}` },
+                            );
+                            setConfirmVoucher(null);
+                            setCelebration(res.voucher);
+                            data.reload();
+                            return `Redeemed ${res.voucher.title} (${res.voucher.voucherCode})!`;
+                          })
+                        }
+                      >
+                        {a.busy ? "Redeeming…" : "Confirm redeem"}
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                <div className="pgVoucherGrid">
+                  {(r.voucherCatalog || []).map((vc) => {
+                    const affordable = r.coinBalance >= vc.coinCost;
+                    const progress = Math.min(100, Math.round((r.coinBalance / vc.coinCost) * 100));
+                    const iconName =
+                      vc.category === "TURF"
+                        ? "pitch"
+                        : vc.category === "COURT"
+                          ? "BADMINTON"
+                          : vc.category === "GEAR"
+                            ? "cup"
+                            : "bolt";
+                    return (
+                      <article
+                        key={vc.code}
+                        className={`pgVoucherCard is-${vc.category.toLowerCase()} ${affordable ? "is-ready" : ""}`}
+                      >
+                        <div className="between">
+                          <span className="pgVoucherIcon">
+                            <Icon name={iconName} size={18} />
+                          </span>
+                          <span className="pgVoucherCost">{vc.coinCost} coins</span>
+                        </div>
+                        <div>
+                          <strong>{vc.title}</strong>
+                          <small style={{ display: "block", marginTop: 3 }}>{vc.description}</small>
+                        </div>
+                        <div className="pgCompletionBar" style={{ height: 5 }}>
+                          <div className="pgCompletionFill" style={{ width: `${progress}%` }} />
+                        </div>
+                        <div className="between" style={{ gap: 8 }}>
+                          <small className="muted">
+                            {vc.valuePaise > 0
+                              ? `${formatInr(vc.valuePaise)} value · ${vc.validDays}d`
+                              : `Boost perk · ${vc.validDays}d`}
+                          </small>
+                          <button
+                            type="button"
+                            className={affordable ? "btn lime" : "btn secondary"}
+                            disabled={a.busy || !affordable}
+                            onClick={() => setConfirmVoucher(vc.code)}
+                          >
+                            {affordable ? "Redeem" : `Need ${vc.coinCost - r.coinBalance}`}
+                          </button>
+                        </div>
+                      </article>
+                    );
+                  })}
+                </div>
+
+                {(r.vouchers || []).length > 0 && (
+                  <div className="flow" style={{ marginTop: 6 }}>
+                    <h4 style={{ margin: 0 }}>My redeemed vouchers ({r.vouchers.length})</h4>
+                    <div className="pgVoucherWallet">
+                      {r.vouchers.map((v) => (
+                        <div
+                          key={v.id}
+                          className={`pgTicket is-${v.status.toLowerCase()}`}
+                        >
+                          <div className="pgTicketBody">
+                            <div className="between" style={{ gap: 8 }}>
+                              <strong>{v.title}</strong>
+                              <Status value={v.status} />
+                            </div>
+                            <div className="row" style={{ gap: 8, marginTop: 4, flexWrap: "wrap" }}>
+                              <code className="pgVoucherCode">{v.voucherCode}</code>
+                              <button
+                                type="button"
+                                className="inline"
+                                onClick={() => copyCode(v.voucherCode)}
+                              >
+                                <Icon name={copiedCode === v.voucherCode ? "check" : "copy"} size={14} />{" "}
+                                {copiedCode === v.voucherCode ? "Copied" : "Copy code"}
+                              </button>
+                            </div>
+                            <small className="muted" style={{ display: "block", marginTop: 4 }}>
+                              Spent {v.coinsSpent} coins · Expires {formatIst(v.expiresAt)} · Direct-venue test voucher
+                            </small>
+                          </div>
+                          {v.status === "ACTIVE" && (
+                            <div className="pgTicketAction">
+                              <button
+                                type="button"
+                                className="btn secondary"
+                                disabled={a.busy}
+                                onClick={() =>
+                                  a.run(async () => {
+                                    await send(`/rewards/vouchers/${v.id}/mark-used`, {});
+                                    data.reload();
+                                    return `Voucher ${v.voucherCode} marked as used.`;
+                                  })
+                                }
+                              >
+                                Mark used
+                              </button>
+                            </div>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </section>}
+
+              {celebration &&
+                typeof document !== "undefined" &&
+                createPortal(
+                  <div
+                    className="pgConnBackdrop"
+                    role="dialog"
+                    aria-modal="true"
+                    aria-label="Voucher redeemed"
+                    onClick={(e) => {
+                      if (e.target === e.currentTarget) setCelebration(null);
+                    }}
+                  >
+                    <div className="pgCelebrateCard">
+                      <div className="pgCelebrateBurst" aria-hidden>
+                        {Array.from({ length: 10 }).map((_, idx) => (
+                          <span key={idx} style={{ ["--i" as string]: idx }} />
+                        ))}
+                      </div>
+                      <div className="pgCelebrateBadge">
+                        <Icon name="check" size={28} />
+                      </div>
+                      <span className="eyebrow" style={{ justifyContent: "center" }}>
+                        Voucher unlocked
+                      </span>
+                      <h2 style={{ margin: "4px 0 0" }}>{celebration.title}</h2>
+                      <small className="muted">
+                        Test code only. No real discount or payment.
+                      </small>
+                      <div className="pgCelebrateCode">{celebration.voucherCode}</div>
+                      <div className="row" style={{ justifyContent: "center", gap: 8 }}>
+                        <button
+                          type="button"
+                          className="btn secondary"
+                          onClick={() => copyCode(celebration.voucherCode)}
+                        >
+                          <Icon name={copiedCode === celebration.voucherCode ? "check" : "copy"} size={16} />{" "}
+                          {copiedCode === celebration.voucherCode ? "Copied!" : "Copy code"}
+                        </button>
+                        <button
+                          type="button"
+                          className="btn lime"
+                          onClick={() => setCelebration(null)}
+                        >
+                          Done
+                        </button>
+                      </div>
+                    </div>
+                  </div>,
+                  document.body,
+                )}
 
               <section className="card flow">
                 <div className="between">

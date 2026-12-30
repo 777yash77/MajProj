@@ -208,7 +208,9 @@ class _ContractDetailState extends State<ContractDetail> {
                             names(rows(data)
                                 .where((t) =>
                                     t['canManage'] == true &&
-                                    t['sportFormatId'] == c['sportFormatId'])
+                                    (t['sportFormatId'] == c['sportFormatId'] ||
+                                        (c['sportCode'] != null &&
+                                            t['sportCode'] == c['sportCode'])))
                                 .toList()),
                             team,
                             (v) => setState(() => team = v))),

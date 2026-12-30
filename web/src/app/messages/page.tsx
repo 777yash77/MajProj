@@ -95,7 +95,7 @@ const WALLPAPERS: { key: string; name: string; color: string }[] = [
   { key: "LIME_PULSE", name: "Lime", color: "#ebf6c9" },
   { key: "SLATE_GRID", name: "Slate", color: "#dfe5ed" },
   { key: "MINIMAL_DOTS", name: "Dots", color: "#f3f5f8" },
-  { key: "DEFAULT", name: "Clean", color: "#f4f6f8" },
+  { key: "DEFAULT", name: "Clean", color: "#f7f4ef" },
 ];
 
 const category = (s: string) =>

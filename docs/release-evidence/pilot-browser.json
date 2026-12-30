@@ -1,0 +1,72 @@
+{
+  "browser": "159.0.8154.113",
+  "stats": [
+    {
+      "width": 360,
+      "height": 800,
+      "route": "challenges",
+      "overflow": 0,
+      "dcl": 66,
+      "scripts": 11,
+      "paint": 104,
+      "images": 0,
+      "apiCount": 10
+    },
+    {
+      "width": 360,
+      "height": 800,
+      "route": "profile",
+      "overflow": 0,
+      "dcl": 48,
+      "scripts": 12,
+      "paint": 96,
+      "images": 0,
+      "apiCount": 4
+    },
+    {
+      "width": 800,
+      "height": 360,
+      "route": "messages",
+      "overflow": 0,
+      "dcl": 88,
+      "scripts": 9,
+      "paint": 132,
+      "images": 0,
+      "apiCount": 7
+    },
+    {
+      "width": 768,
+      "height": 1024,
+      "route": "contracts",
+      "overflow": 0,
+      "dcl": 71,
+      "scripts": 13,
+      "paint": 156,
+      "images": 0,
+      "apiCount": 6
+    },
+    {
+      "width": 1366,
+      "height": 768,
+      "route": "community",
+      "overflow": 0,
+      "dcl": 62,
+      "scripts": 9,
+      "paint": 96,
+      "images": 0,
+      "apiCount": 4
+    },
+    {
+      "width": 1366,
+      "height": 768,
+      "route": "home",
+      "overflow": 0,
+      "dcl": 62,
+      "scripts": 8,
+      "paint": 152,
+      "images": 9,
+      "apiCount": 15
+    }
+  ],
+  "seen": []
+}

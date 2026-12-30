@@ -8,21 +8,53 @@ export function useData<T>(path: string | null, background = false): Load<T> {
   const { user } = useAuth();
   const [version, update] = useState(0);
   const reload = useCallback(() => update((n) => n + 1), []);
+  const scopeKey = JSON.stringify([user?.userId, path]);
   const key = JSON.stringify([user?.userId, path, background ? null : version]);
-  const [result, set] = useState<{ key: string; data?: T; error?: string }>();
+  const [result, set] = useState<{
+    scopeKey: string;
+    key: string;
+    data?: T;
+    error?: string;
+  }>();
   useEffect(() => {
     if (!path) return;
     const controller = new AbortController();
     apiFetch<T>(path, { signal: controller.signal })
       .then((data) => {
-        if (!controller.signal.aborted) set({ key, data });
+        if (!controller.signal.aborted) set({ scopeKey, key, data });
       })
       .catch((e) => {
-        if (!controller.signal.aborted) set({ key, error: message(e) });
+        if (!controller.signal.aborted)
+          set((prev) => ({
+            scopeKey,
+            key,
+            data: prev?.scopeKey === scopeKey ? prev.data : undefined,
+            error: message(e),
+          }));
       });
     return () => controller.abort();
-  }, [path, key, version]);
-  return { ...(key === result?.key ? result : {}), reload };
+  }, [path, scopeKey, key, version]);
+  // Keep previous data visible while revalidating the same path to eliminate flicker.
+  return { ...(scopeKey === result?.scopeKey ? { data: result.data, error: result.error } : {}), reload };
+}
+export type FollowEventDetail = {
+  kind: "PLAYER" | "TEAM" | "CLUB";
+  targetId: string;
+  isFollowing: boolean;
+  followsYou?: boolean;
+  mutual?: boolean;
+  followers?: number;
+  viewerFollowingCount?: number;
+};
+export function emitFollowChange(detail: FollowEventDetail) {
+  if (typeof window !== "undefined") {
+    window.dispatchEvent(new CustomEvent<FollowEventDetail>("pg-follow", { detail }));
+  }
+}
+export function followActionText(isFollowing?: boolean, followsYou?: boolean) {
+  if (isFollowing) return "Following";
+  if (followsYou) return "Follow back";
+  return "Follow";
 }
 export const message = (e: unknown) =>
   e instanceof TypeError
@@ -75,6 +107,7 @@ export function label(text: string) {
 export type Named = { id: string; name: string };
 export type Page<T> = { items: T[]; totalPages: number };
 export type Format = Named & {
+  sportId?: string;
   pilotOperational: boolean;
   code: string;
   teamSize: number | null;
@@ -110,6 +143,10 @@ export type Team = Named & {
   canManage: boolean;
   bio: string;
   sportFormatId: string;
+  sportId?: string;
+  sportCode?: string;
+  sportName?: string;
+  myRole?: string;
   recruitmentOpen: boolean;
   eloRating: number;
   permanentMemberCount: number;

@@ -87,20 +87,22 @@ class _App extends ConsumerState<PlayGridApp> {
 
 ThemeData playGridTheme(bool dark) {
   final scheme = ColorScheme.fromSeed(
-          seedColor: const Color(0xff28613a),
+          seedColor: const Color(0xffa33034),
           brightness: dark ? Brightness.dark : Brightness.light)
       .copyWith(
-          surface: dark ? const Color(0xff192531) : Colors.white,
-          surfaceContainerLow: dark ? const Color(0xff192531) : Colors.white,
-          onSurface: dark ? const Color(0xfff4f7fb) : const Color(0xff101b27),
-          primary: dark ? const Color(0xffc5f542) : const Color(0xff101820),
-          onPrimary: dark ? const Color(0xff101820) : Colors.white,
-          secondary: const Color(0xff28613a));
+          surface: dark ? const Color(0xff30283d) : Colors.white,
+          surfaceContainerLow: dark ? const Color(0xff30283d) : Colors.white,
+          onSurface: dark ? const Color(0xfff7f4ef) : const Color(0xff272730),
+          primary: dark ? const Color(0xffffab98) : const Color(0xffa33034),
+          onPrimary: dark ? const Color(0xff191621) : Colors.white,
+          secondary: dark ? const Color(0xffa6d9f1) : const Color(0xff286484),
+          primaryContainer: dark ? const Color(0xff522f40) : const Color(0xffffe1d7),
+          onPrimaryContainer: dark ? const Color(0xffffddd2) : const Color(0xff72262d));
   return ThemeData(
       useMaterial3: true,
       colorScheme: scheme,
       scaffoldBackgroundColor:
-          dark ? const Color(0xff0d141b) : const Color(0xfff4f6f8),
+          dark ? const Color(0xff191621) : const Color(0xfff7f4ef),
       pageTransitionsTheme: const PageTransitionsTheme(builders: {
         TargetPlatform.android: FadeForwardsPageTransitionsBuilder(),
       }),
@@ -108,14 +110,14 @@ ThemeData playGridTheme(bool dark) {
           style: FilledButton.styleFrom(
               minimumSize: const Size(64, 48),
               shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(12)))),
+                  borderRadius: BorderRadius.circular(9)))),
       cardTheme: CardThemeData(
           shape: RoundedRectangleBorder(
               borderRadius: BorderRadius.circular(13),
               side: BorderSide(
                   color: dark
-                      ? const Color(0xff374658)
-                      : const Color(0xffd9e0e6)))),
+                      ? const Color(0xff50455f)
+                      : const Color(0xffe3dad5)))),
       inputDecorationTheme: InputDecorationTheme(
           border: OutlineInputBorder(borderRadius: BorderRadius.circular(10))));
 }

@@ -16,9 +16,12 @@ test("Home, captain matchmaking, hold and owner review", async ({ page }) => {
   await login(page, "Captain A");
   await page.waitForURL("**/discover");
   await page.goto("/play");
-  await page.getByRole("button", { name: "Continue" }).click();
-  await page.getByRole("button", { name: "Save request & find games" }).click();
-  await expect(page.getByText("Request saved")).toBeVisible();
+  await page.getByRole("radio",{name:/Football/i}).first().click();
+  await page.getByRole("button", { name: "Continue to schedule" }).click();
+  const created=page.waitForResponse(r=>r.url().endsWith("/play-now/requests")&&r.request().method()==="POST");
+  await page.getByRole("button", { name: "Save team request" }).click();
+  expect((await created).ok()).toBeTruthy();
+  await expect(page.locator(".pgSavedCard")).toBeVisible();
   await page.goto("/discover");
   await page.getByRole("link", { name: "Check availability" }).first().click();
   await page
@@ -102,8 +105,8 @@ test("Small-screen registration, interruption, multi-sport setup and theme", asy
   await page.getByRole("button", { name: "Find a doubles partner" }).click();
   await page.getByRole("button", { name: "Save preferences" }).click();
   await page.waitForURL("**/");
-  await page.getByRole("button", { name: /Badminton/ }).click();
-  await expect(page.getByText("Court players")).toBeVisible();
+  await page.getByRole("tab", { name: "Badminton" }).click();
+  await expect(page.getByRole("heading", { name: "Badminton players nearby" })).toBeVisible();
   await page.getByRole("button", { name: "Dark theme" }).click();
   await page.reload();
   await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
@@ -122,6 +125,7 @@ test("Public photo, captain gallery and removal", async ({ page }) => {
   await page.waitForURL("**/discover");
   await page.goto("/community");
   const text = "Fixture " + randomUUID();
+  await page.getByRole("button",{name:"New post"}).click();
   await page.getByPlaceholder(/Share a highlight/).fill(text);
   await page.locator("input[type=file]").setInputFiles("public/pitch0.webp");
   await page.getByLabel("Photo description").fill("Floodlit football turf");
@@ -138,7 +142,7 @@ test("Public photo, captain gallery and removal", async ({ page }) => {
     .toBeGreaterThan(0);
   const url = await image.getAttribute("src");
   await page.goto("/teams?id=" + id);
-  await page.getByText("Team gallery", { exact: true }).click();
+  await page.locator("summary").filter({hasText: /^Team gallery$/}).click();
   await page
     .getByRole("button", { name: /Enlarge photo/ })
     .first()
@@ -147,7 +151,7 @@ test("Public photo, captain gallery and removal", async ({ page }) => {
   await page.keyboard.press("Escape");
   await page.goto("/community");
   page.once("dialog", (dialog) => dialog.accept());
-  await item.getByRole("button", { name: "Delete post" }).click();
+  await item.getByRole("button", { name: "Delete",exact:true }).click();
   await expect(page.getByText(text)).toHaveCount(0);
   await expect
     .poll(async () => (await page.request.get(url!)).status())

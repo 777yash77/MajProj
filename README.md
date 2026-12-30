@@ -8,6 +8,31 @@
 
 ---
 
+## Start with a game
+
+[Arena Signature status](PLAYGRID_REFINEMENT_STATUS.md) · [Verification matrix and evidence](PLAYGRID_QA_REPORT.md)
+
+Open **Leaderboard** to choose the sport, district and season. Team competition is separate from your individual court record. Results are ranked on the server before search or tier filters. The first page holds 100 teams. Jump to your team even outside that page, then open nearby positions. State and national comparisons align competition dates and format. The five static tier emblems work in both color schemes. District history begins with migration V25.
+
+On web, choose **Edit playing style** to pick a primary label and up to two additional labels. Save an empty selection to clear them. These are self-descriptions. The server alone assigns competitive achievements.
+
+Under **Teams → Gallery**, a current team representative can add several photos to a named album. Choose members only or all signed-in players before upload. A failed upload keeps the remaining selection for retry. Select a thumbnail for a larger view, use the arrows or swipe, and close with Escape. Existing public gallery posts stay available separately. The view groups 48 recent photos per page.
+
+
+**As a player**, register as an adult and choose sports, district, positions and availability. In Profile, use Customize & settings to preview the theme, control visibility and review privacy. Profile photos and covers go through the upload flow. Use Matches to see your membership history and mutually confirmed games. Achievements reads participation awards from the ledger. The Rewards checklist lists missing steps, one-time coins and XP. You can turn off profile reminders. Repeating edits cannot earn a claimed reward again.
+
+Find a team through Discover or follow a local team in Community. Filter by sport and scope, bookmark a post or open a discussion without leaving your place. Use Messages for personal, squad or official conversations. When selected for a game, confirm your place and check in at the venue. If location fails, ask independent venue staff to check your presence. A substitute who never enters play should stay off the final report.
+
+**As a captain or administrator**, start from a confirmed booking to post a challenge, or negotiate first under Contracts. Filter challenges by sport, district, IST day, size and availability. Choose an opponent, agree the exact slot, cost and rules, then submit a named lineup. In Match Centre, review both lists and the score before submitting. A disagreement pauses verification. Only system-assigned eligible ranked fixtures affect competitive rating.
+
+**As a club manager**, create child teams for different sports and manage permanent rosters within the shared plan. Club administration and a team representative's permission to speak for that team are separate.
+
+**As a venue owner**, review the calendar, holds, external blocks and direct payment claims. Confirm the booking independently of any opponent contribution. Grant staff only the access they need. In VenueGuard, review simulated or uncertain observations before recording an outcome.
+
+**As a moderator or platform administrator**, review reports and disputed results. Both teams must first agree who played. An administrator role alone grants no raw camera access. Use only synthetic test data for the local pilot.
+
+See [the current QA report](PLAYGRID_QA_REPORT.md) for measured results, migration notes, device coverage and release blockers. Older certification results below describe their original versions. Web has the most complete editing workflows. Flutter supports contract review, applications, selection, booking attachment, acceptance and Match Centre. Use the web client for publishing and revising contracts.
+
 ## Table of Contents
 
 - [Part I — Product Overview](#part-i--product-overview)
@@ -399,39 +424,44 @@ flowchart LR
 ```mermaid
 stateDiagram-v2
     [*] --> OPEN: Captain publishes challenge
-    OPEN --> ACCEPTED: Select 1 compatible opponent (conflict checked)
+    OPEN --> MATCHED: Select one compatible opponent
     OPEN --> PRIVATE_FALLBACK: No opponent found (keep venue)
     OPEN --> EXPIRED: Time window passed
-    ACCEPTED --> [*]
+    MATCHED --> [*]
     PRIVATE_FALLBACK --> [*]
     EXPIRED --> [*]
 ```
 
+A booked challenge creates a draft match on selection. The host must keep the agreed size and send rules for opponent approval before selecting lineups. A listing without a booking cannot immediately open Match Centre. Challenge applications are visible to the host and their submitter. The API accepts sportFormatId, districtId, players, status, after, before and maxSharePaise. The web date filter uses midnight-to-midnight IST with an exclusive upper bound.
+
 ### 14. Open Contracts Marketplace
 
-An **Open Contract** (`/contracts`, `ContractController`) is a versioned, legally clear sports match agreement between two sides. Unlike informal chat promises, **both parties must accept the exact same version number**.
+An **Open Contract** (`/contracts`, `ContractController`) is a versioned sports agreement between two sides. **Both parties must accept the exact same version number**. Acceptance records product acknowledgments only.
 
 **7 Implemented Contract Types:** `SINGLE_MATCH`, `MULTI_MATCH`, `RECURRING_FRIENDLY`, `COMPETITIVE_SERIES`, `INDIVIDUAL_SPORT`, `VENUE_FIRST`, `OPPONENT_FIRST`.
 
 **Detailed Cricket `8v8` Negotiation Example:**
 1. Team A (Pollachi Strikers, `16` roster members) publishes a `SINGLE_MATCH` Cricket contract: `8` players/side, Sunday `07:00–09:00 IST`, `₹1,600` venue budget, `50/50` split (`version 1`).
-2. Team B (Kovai Challengers) applies; Team A selects Team B (`POST /contracts/{id}/select`).
+2. Team B (Kovai Challengers) applies; Team A selects Team B (`POST /contracts/{id}/applications/{appId}/select`).
 3. Team B accepts? No — Team B asks to shift to `08:00–10:00 IST`. Team A calls `POST /contracts/{id}/revise`, creating **`version 2`**.
 4. **Any acceptance of `version 1` is automatically invalidated** — Team A and Team B must both explicitly call `POST /contracts/{id}/accept` on `version 2`.
 5. If Team C tried accepting the same contract simultaneously, row locking guarantees only one selected opponent proceeds.
-6. Once dual-accepted and venue-confirmed (`POST /contracts/{id}/confirm-venue`), the contract flows into lineup selection, payment coordination, and Match Centre.
+6. Linking a new confirmed booking with `POST /contracts/{id}/confirm-venue` creates another version. Each side must accept it again. A team contract then links its first scheduled game to Match Centre. Later series slots and individual court games need separate coordination.
 
 ```mermaid
 stateDiagram-v2
     [*] --> DRAFT: Save draft
     DRAFT --> OPEN: Publish
     [*] --> OPEN: Publish immediately
-    OPEN --> NEGOTIATING: Select 1 opponent application
-    NEGOTIATING --> NEGOTIATING: Revise terms (version++ invalidates old acceptances)
-    NEGOTIATING --> AWAITING_ACCEPTANCE: One side accepts current version
-    AWAITING_ACCEPTANCE --> CONFIRMED: Second side accepts SAME version
-    AWAITING_ACCEPTANCE --> NEGOTIATING: Material revision (invalidates prior acceptance)
-    CONFIRMED --> ACTIVE: Venue confirmed / fixtures live
+    OPEN --> NEGOTIATING: Counteroffer submitted
+    OPEN --> AWAITING_ACCEPTANCE: Select opponent
+    NEGOTIATING --> AWAITING_ACCEPTANCE: Select opponent
+    AWAITING_ACCEPTANCE --> AWAITING_ACCEPTANCE: Revise or attach slot and reset approvals
+    AWAITING_ACCEPTANCE --> AWAITING_VENUE_CONFIRMATION: Both accept without a slot
+    AWAITING_VENUE_CONFIRMATION --> AWAITING_ACCEPTANCE: Attach booking and increment version
+    AWAITING_ACCEPTANCE --> CONFIRMED: Both accept same booked version
+    CONFIRMED --> ACTIVE: Linked match starts
+    ACTIVE --> DISPUTED: Reports disagree
     ACTIVE --> COMPLETED: All fixtures resolved
     OPEN --> CANCELLED: Organizer cancels
     NEGOTIATING --> CANCELLED: Party withdraws
@@ -558,25 +588,31 @@ stateDiagram-v2
     AWAITING_CHECK_IN --> READY_TO_START: All starters verified (both teams)
     READY_TO_START --> IN_PROGRESS: Admin starts match
     IN_PROGRESS --> RESULT_PENDING: First score submitted
-    RESULT_PENDING --> VERIFIED: Matching second score
-    RESULT_PENDING --> DISPUTED: Mismatched scores
-    DISPUTED --> VERIFIED: Moderator resolves + Elo replay
+    RESULT_PENDING --> VERIFIED: Same result and actual players
+    RESULT_PENDING --> DISPUTED: Scores or player lists differ
+    DISPUTED --> VERIFIED: Teams agree participants then moderator resolves
     DRAFT --> CANCELLED: Admin cancels
     AWAITING_CHECK_IN --> EXPIRED: Window closed (+15m)
 ```
 
 ### 19. Match Results, Disputes, Rankings & Reputation
 
-- **Result submission (`POST /fixtures/{id}/scores`):** Each side's independent admin submits scores. Matching scores verify once (`VERIFIED`), insert `result_revisions`, update `verified_player_stats`, grant eligible verified-match coins (`FIRST_VERIFIED_MATCH`, etc.), and trigger deterministic Elo replay for eligible ranked assigned games.
-- **Disputes:** Discrepant scores move the fixture to `DISPUTED`, open a `result_disputes` row, and **block Elo updates** until a moderator resolves (`POST /fixtures/{id}/resolve`), creating a new revision and replaying Elo from seed `1200`.
+Use the actual UUIDs returned by the preparation endpoint under eligible. Send playedUserIds as an array with each player once. The server compares the sets independent of order. A repeated identical pending submission is safe. After verification, captains cannot submit again. Older QR fixtures also require attendance from both sides. Pre-V22 results already verified keep their historical basis.
+
+A private profile is owner-only. A players-only profile requires authentication. Block checks apply to signed-in viewers, and hidden stats stay visible to their owner. Past team and club membership is owner-only. Public posts keep their own audience. Review the audience before sharing a public photograph.
+
+Development operators can POST to /api/v1/dev/beta-community/seed using an administrator session in dev or test. Repeat the same batch to avoid duplicates. The production profile excludes this controller and the activity simulator. Synthetic accounts carry the Beta Bot User label. They cannot sign in or refresh a session.
+
+- **Result submission (`POST /fixtures/{id}/scores`):** Each independent representative submits home and away scores plus `playedUserIds` for both teams. Include actual substitutes, omit unused bench players. Duplicate, absent or ineligible IDs fail. Matching reports verify once (`VERIFIED`), insert `result_revisions`, update `verified_player_stats`, grant eligible verified-match coins (`FIRST_VERIFIED_MATCH`, etc.), and trigger deterministic Elo replay for eligible ranked assigned games.
+- **Disputes:** Different participant lists or scores move the fixture to `DISPUTED`, open a `result_disputes` row, and **block Elo updates** until teams reconcile any player-list differences with their original scores locked and a moderator resolves (`POST /fixtures/{id}/resolve`), creating a new revision and replaying Elo from seed `1200`.
 
 ```mermaid
 flowchart LR
     S1["Captain A Submits Score"] --> RP["RESULT_PENDING"]
-    S2["Captain B Submits Score"] --> CMP{"Scores Identical?"}
+    S2["Captain B Submits Score"] --> CMP{"Scores and players identical?"}
     CMP -- Yes --> VER["VERIFIED -> Update Stats + Reward Hooks + Elo Replay"]
     CMP -- No --> DIS["DISPUTED -> Open result_disputes (Halt Elo)"]
-    DIS --> MOD["Moderator Resolves -> New Revision + Elo Replay"]
+    DIS --> MOD["Reconcile participants then moderator resolves"]
 ```
 
 - **Competitive Elo & Leaderboards (`EloCalculator.java`, `RankingService.java`):**
@@ -636,7 +672,7 @@ VenueGuard (`/owner/monitoring` + optional `monitoring-agent/`) provides venue-s
 | Scenario | User Experience & Backend Flow |
 |---|---|
 | **A. Player without a team** | Arun registers → completes profile (`200` coins, `100` XP / L2) → filters `/teams` → applies → Admin accepts (`<3` teams & cap OK) → auto-joins squad chat + `FIRST_TEAM` (`+20c / +30 XP`). |
-| **B. Cricket captain `8v8`** | Publishes `SINGLE_MATCH` contract → rival applies → negotiates `v2` → both accept `v2` → links confirmed booking → tracks `₹1,600/₹800` → selects `8/16` starters → `8/8` GPS check-in → match verified. |
+| **B. Cricket captain `8v8`** | Publishes `SINGLE_MATCH` contract → rival applies → negotiates `v2` → both accept `v2` → links confirmed booking → both accept the new version → tracks `₹1,600/₹800` → selects `8/16` starters → `8/8` GPS check-in → match verified. |
 | **C. Venue-first** | Books & confirms slot first → attaches to `VENUE_FIRST` contract → opponent fails to join → booking remains valid for practice or replacement. |
 | **D. Five-match contract** | Creates `5` independent `contract_fixtures` → reschedules Fixture #4, cancels Fixture #3 → disputes no-show on Fixture #5 → Fixtures #1 & #2 stay `COMPLETED`. |
 | **E. Individual Badminton** | Discovers partner via `/courts/players?sport=BADMINTON` → creates `1v1` game (no team needed) → checks in → records scores & verified court stats. |
@@ -670,7 +706,7 @@ flowchart TB
     MOB["Flutter Android App (Riverpod + Dio)"] --> API
     AGENT["VenueGuard monitoring-agent"] --> API
     API --> SEC["JWT + Refresh Rotation + RateLimitFilter"]
-    API --> DB[("MySQL 8.4 / 9.7.1 (V1–V20, Triggers)")]
+    API --> DB[("MySQL 8.4 / 9.7.1 (V1–V26, Triggers)")]
     API --> FS["Local / Private Object Storage (EXIF-stripped Media)"]
     API --> SSE["SSE Notification Hub (Max 5/user)"]
     API --> JOBS["Scheduled Jobs (Hold Expiry, Check-In Advance, Outbox, Reminders)"]
@@ -686,7 +722,7 @@ MajProj/
 │   │   ├── identity/ match/ matchmaking/ messaging/ monitoring/ notification/
 │   │   ├── payment/ ranking/ rewards/ series/ shared/ social/ sport/
 │   │   ├── subscription/ team/ venue/
-│   ├── src/main/resources/db/migration/   # Immutable Flyway V1–V20
+│   ├── src/main/resources/db/migration/   # Immutable Flyway V1–V26
 │   └── src/test/java/com/playgrid/        # Unit + MySQL integration suites
 ├── web/                      # Next.js 15 App Router client
 │   ├── src/app/              # 22 page routes (/, /discover, /play, /contracts, /rewards, ...)
@@ -706,7 +742,9 @@ MajProj/
 
 Every backend feature separates `api/` (REST controllers & record DTOs), `application/` (`@Transactional` services), `domain/` (pure rules & calculators), and `persistence/` (Spring Data JPA repositories). Shared errors return RFC 9457 `ProblemDetail`.
 
-All **104 tables** across Flyway `V1–V20` are documented in [DATABASE_REFERENCE.md](docs/DATABASE_REFERENCE.md). Core entity relationships:
+[DATABASE_REFERENCE.md](docs/DATABASE_REFERENCE.md) describes the earlier schema. Apply Flyway through V26. V24 adds test vouchers, V25 adds style labels and rank history, and V26 stores team album images with separate thumbnails. Only dev or test outside prod may use simulated vouchers. No code changes a real price. V21 introduces development community markers, V22 records actual players and serializes ranking replay, and V23 adds challenge terms and fixture lookup indexes. V22 preserves prior appearances under the LEGACY source. Those records remain in historical aggregates and are excluded from mutually confirmed history. Fresh installs run all migrations in order. Never rerun modified old migrations.
+
+Core entity relationships
 
 ```mermaid
 erDiagram
@@ -793,7 +831,7 @@ Actual rendered screenshots (committed in `docs/release-evidence/`):
 - Open contracts API: **`2 ms` p50 / `3 ms` p95** · Teams: **`4 ms` p50 / `5 ms` p95** · Player search: **`23 ms` p50 / `28 ms` p95**.
 - Feed pagination optimization (`V18` covering indexes + inner `LIMIT 20`): `DISTRICT` `417 → 8 ms`, `FOR_YOU` `408 → 11 ms`, `STATE` `185 → 9 ms` (benchmarked on `4,500`-post isolated stress DB).
 - Matchmaking benchmark (`seed=20261229`, `40` teams): `naiveAvgEloDiff = 178.15 → 14.30`, `naiveAvgDistKm = 20.04 → 9.43`.
-- Web shared First Load JS: **`103 kB`** (`/rewards` `3.06 kB`, `/profile` `6.58 kB`).
+- The pilot web build has **103 kB** of shared first-load JavaScript. Profile adds 7.05 kB and Rewards adds 3.06 kB.
 - Flutter APK: `MaterialIcons` tree-shaken `99.6%` (`1.64 MB → 6.76 kB`); `PlayGrid-v5-arm64-profile.apk` = **`40,668,184` B (`38.8 MB`)**.
 
 ---
@@ -805,7 +843,7 @@ Actual rendered screenshots (committed in `docs/release-evidence/`):
 ```mermaid
 flowchart LR
     DEV["Developer Workstation"] --> DB["MySQL 8.4/9.x (:3306)"]
-    DEV --> BE["Spring Boot (:8080, Flyway V1–V20)"]
+    DEV --> BE["Spring Boot (:8080, Flyway V1–V26)"]
     DEV --> FE["Next.js (:3000)"]
     DEV --> AND["Flutter Android (10.0.2.2:8080 or LAN IP)"]
     BE --> PROD["Prod Profile (No Swagger, Strict Cookies, Fail-Fast JWT)"]
@@ -820,7 +858,7 @@ docker compose -f infra/docker-compose.yml up -d
 # 2. Copy env template and set your local DB password (NEVER commit .env)
 Copy-Item .env.example .env
 
-# 3. Start backend (applies Flyway V1–V20 automatically)
+# 3. Start backend (applies Flyway V1–V26 automatically)
 cd backend; mvn -B -o spring-boot:run "-Dspring-boot.run.profiles=dev" "-Dmaven.compiler.release=20"
 
 # 4. Start web client
@@ -880,7 +918,11 @@ cd mobile; flutter analyze; flutter test; flutter build apk --profile --target-p
 
 ### 35. Functional Coverage & Latest Test Results
 
-**Tested Commit:** `7ec1b087d0a277ba62c6c4a879340e7a35c2f43d` (`main`, `2026-12-29`) · **Decision:** **Conditionally Ready for Controlled Pilot**.
+The [Arena status](PLAYGRID_REFINEMENT_STATUS.md) covers the later interface and ranking changes. The [pilot QA report](PLAYGRID_QA_REPORT.md) records the 30 December 2026 run. All 28 active backend tests passed with MySQL. The opt-in simulation ran separately. The agent passed 2 tests and Flutter passed 9. Review the report before scheduling field trials.
+
+#### Historical certification
+
+**Tested Commit:** `7ec1b087d0a277ba62c6c4a879340e7a35c2f43d` (`main`, `2026-12-29`) · **Decision at the time** was conditional readiness for a controlled pilot.
 
 | Suite | Result | Notes |
 |---|---|---|

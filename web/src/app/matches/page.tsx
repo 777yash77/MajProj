@@ -233,12 +233,13 @@ function Agreement({
             <select key={chosen} required name="away">
               <option value="">Select opponent</option>
               <Options
-                items={teams.data?.items.filter(
-                  (t) =>
-                    t.id !== chosen &&
-                    t.sportFormatId ===
-                      mine.data?.find((m) => m.id === chosen)?.sportFormatId,
-                )}
+                items={teams.data?.items.filter((t) => {
+                  const chosenTeam = mine.data?.find((m) => m.id === chosen);
+                  if (!chosenTeam || t.id === chosen) return false;
+                  return chosenTeam.sportId && t.sportId
+                    ? t.sportId === chosenTeam.sportId
+                    : t.sportFormatId === chosenTeam.sportFormatId;
+                })}
               />
             </select>
           </label>

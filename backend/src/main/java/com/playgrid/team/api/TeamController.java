@@ -71,34 +71,40 @@ public class TeamController {
                 districtId,districtId,sportFormatId,sportFormatId);
         UUID viewer = CurrentUser.getOptional().map(p -> p.userId()).orElse(null);
         var items = jdbc.query(SUMMARY + where + " ORDER BY t.name,t.id LIMIT ? OFFSET ?",this::summary,
-                viewer,districtId,districtId,sportFormatId,sportFormatId,limit,(long)offset*limit);
+                viewer,viewer,districtId,districtId,sportFormatId,sportFormatId,limit,(long)offset*limit);
         return new PageResponse<>(items,offset,limit,total,(int)((total+limit-1)/limit));
     }
 
     private static final String SUMMARY = """
-            SELECT t.*,s.played_games,s.wins,s.draws,s.losses,s.admin_losses,s.win_rate_pct,
+            SELECT t.*,f.sport_id AS sport_id,sp.code AS sport_code,sp.name AS sport_name,
+              s.played_games,s.wins,s.draws,s.losses,s.admin_losses,s.win_rate_pct,
               (SELECT COUNT(*) FROM team_memberships tm WHERE tm.team_id=t.id AND tm.status='ACTIVE' AND tm.is_permanent) AS roster_count,
               EXISTS(SELECT 1 FROM team_memberships tm WHERE tm.team_id=t.id AND tm.user_id=? AND tm.status='ACTIVE'
-                     AND tm.is_permanent AND tm.role IN ('ADMIN','CO_ADMIN','CAPTAIN')) AS can_manage
-            FROM teams t LEFT JOIN verified_team_stats s ON s.team_id=t.id
+                     AND tm.is_permanent AND tm.role IN ('ADMIN','CO_ADMIN','CAPTAIN')) AS can_manage,
+              (SELECT tm.role FROM team_memberships tm WHERE tm.team_id=t.id AND tm.user_id=? AND tm.status='ACTIVE' LIMIT 1) AS my_role
+            FROM teams t
+            JOIN sport_formats f ON f.id=t.sport_format_id
+            JOIN sports sp ON sp.id=f.sport_id
+            LEFT JOIN verified_team_stats s ON s.team_id=t.id
             """;
 
     private TeamSummaryDto summary(java.sql.ResultSet r,int index) throws java.sql.SQLException {
         UUID adminId = SqlUuid.get(r,"captain_user_id");
         return new TeamSummaryDto(SqlUuid.get(r,"id"),r.getString("public_team_id"),r.getString("name"),
-            SqlUuid.get(r,"sport_format_id"),SqlUuid.get(r,"district_id"),SqlUuid.get(r,"club_id"),adminId,adminId,
+            SqlUuid.get(r,"sport_format_id"),SqlUuid.get(r,"sport_id"),r.getString("sport_code"),r.getString("sport_name"),
+            SqlUuid.get(r,"district_id"),SqlUuid.get(r,"club_id"),adminId,adminId,
             r.getString("logo_url"),r.getString("cover_url"),r.getString("bio"),r.getString("tagline"),
             r.getString("home_ground"),r.getString("jersey_color"),r.getString("visibility"),r.getInt("reliability_score"),
             r.getBoolean("recruitment_open"),r.getInt("elo_rating"),r.getString("status"),r.getInt("roster_count"),
             new TeamStatsDto(r.getInt("played_games"),r.getInt("wins"),r.getInt("draws"),r.getInt("losses"),
-                    r.getInt("admin_losses"),r.getDouble("win_rate_pct")),r.getBoolean("can_manage"));
+                    r.getInt("admin_losses"),r.getDouble("win_rate_pct")),r.getBoolean("can_manage"),r.getString("my_role"));
     }
 
     @GetMapping("/mine")
     public List<TeamSummaryDto> myTeams() {
         var me = CurrentUser.require().userId();
         return jdbc.query(SUMMARY + " JOIN team_memberships m ON m.team_id=t.id WHERE m.user_id=? AND m.status='ACTIVE' ORDER BY t.name",
-                this::summary,me,me);
+                this::summary,me,me,me);
     }
 
     @GetMapping("/{teamId}")
@@ -300,11 +306,26 @@ public class TeamController {
                 t.getId()
         );
         TeamStatsDto stats = statsRows.isEmpty() ? new TeamStatsDto(0, 0, 0, 0, 0, 0.0) : statsRows.get(0);
-        return new TeamSummaryDto(t.getId(), t.getPublicTeamId(), t.getName(), t.getSportFormatId(), t.getDistrictId(),
-                t.getClubId(), t.getCaptainUserId(), t.getCaptainUserId(), t.getLogoUrl(), t.getCoverUrl(), t.getBio(),
+        var sportMeta = jdbc.query(
+                "SELECT f.sport_id, sp.code, sp.name FROM sport_formats f JOIN sports sp ON sp.id=f.sport_id WHERE f.id=?",
+                (rs, i) -> new Object[]{SqlUuid.get(rs, "sport_id"), rs.getString("code"), rs.getString("name")},
+                t.getSportFormatId()
+        );
+        UUID sportId = sportMeta.isEmpty() ? null : (UUID) sportMeta.get(0)[0];
+        String sportCode = sportMeta.isEmpty() ? null : (String) sportMeta.get(0)[1];
+        String sportName = sportMeta.isEmpty() ? null : (String) sportMeta.get(0)[2];
+        var viewerOpt = CurrentUser.getOptional();
+        String myRole = viewerOpt.flatMap(u -> jdbc.query(
+                "SELECT role FROM team_memberships WHERE team_id=? AND user_id=? AND status='ACTIVE' LIMIT 1",
+                (rs, i) -> rs.getString("role"), t.getId(), u.userId()
+        ).stream().findFirst()).orElse(null);
+        return new TeamSummaryDto(t.getId(), t.getPublicTeamId(), t.getName(), t.getSportFormatId(), sportId, sportCode, sportName,
+                t.getDistrictId(), t.getClubId(), t.getCaptainUserId(), t.getCaptainUserId(), t.getLogoUrl(), t.getCoverUrl(), t.getBio(),
                 t.getTagline(), t.getHomeGround(), t.getJerseyColor(), t.getVisibility(), t.getReliabilityScore(),
                 t.isRecruitmentOpen(), t.getEloRating(),
-                t.getStatus(), (int) activeCount, stats, CurrentUser.getOptional().map(u -> teamService.isOfficialRepresentative(t.getId(),u.userId())).orElse(false));
+                t.getStatus(), (int) activeCount, stats,
+                viewerOpt.map(u -> teamService.isOfficialRepresentative(t.getId(), u.userId())).orElse(false),
+                myRole);
     }
 
     private MemberDto toMemberDto(TeamMembership m) {
@@ -318,11 +339,12 @@ public class TeamController {
     }
 
     public record TeamStatsDto(int playedGames, int wins, int draws, int losses, int adminLosses, double winRatePct) {}
-    public record TeamSummaryDto(UUID id, String publicTeamId, String name, UUID sportFormatId, UUID districtId,
+    public record TeamSummaryDto(UUID id, String publicTeamId, String name, UUID sportFormatId, UUID sportId,
+                                 String sportCode, String sportName, UUID districtId,
                                  UUID clubId, UUID captainUserId, UUID adminUserId, String logoUrl, String coverUrl, String bio,
                                  String tagline, String homeGround, String jerseyColor, String visibility, int reliabilityScore,
                                  boolean recruitmentOpen, int eloRating,
-                                 String status, int permanentMemberCount, TeamStatsDto stats, boolean canManage) {}
+                                 String status, int permanentMemberCount, TeamStatsDto stats, boolean canManage, String myRole) {}
     public record MemberDto(UUID id, UUID userId, String publicPlayerId, String displayName, String avatarUrl, String role, boolean permanent, String status, String joinedAt, boolean isBetaBot) {}
     public record TeamDetailDto(TeamSummaryDto team, List<MemberDto> activeMembers, List<MemberDto> historicalMembers,
                                 String planCode, int rosterCapacity, int rosterUsed) {}

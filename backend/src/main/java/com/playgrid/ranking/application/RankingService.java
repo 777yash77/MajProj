@@ -211,6 +211,19 @@ public class RankingService {
                 );
             }
         }
+        // One set-based snapshot insert, only when the published result changed.
+        jdbc.update("""
+                INSERT INTO standing_changes(season_id,team_id,position_no,tier,score,games,recorded_at)
+                SELECT d.season_id,d.team_id,d.rank_position,d.tier,d.leaderboard_score,d.verified_assigned_games,d.computed_at
+                FROM district_standings d JOIN teams t ON t.id=d.team_id AND NOT t.is_synthetic
+                JOIN seasons s ON s.id=d.season_id AND s.active
+                LEFT JOIN standing_changes c ON c.id=(
+                    SELECT h.id FROM standing_changes h WHERE h.team_id=d.team_id AND h.season_id=d.season_id
+                    ORDER BY h.id DESC LIMIT 1)
+                WHERE NOT d.provisional AND d.verified_assigned_games>0 AND
+                    (c.id IS NULL OR c.position_no<>d.rank_position OR c.tier<>d.tier
+                     OR c.games<>d.verified_assigned_games OR c.score<>d.leaderboard_score)
+                """);
         return Map.of("teamsRecomputed", allTeamIds.size(), "rankedFixturesProcessed", rankedProcessed, "replayVersion", replayVersion);
     }
 

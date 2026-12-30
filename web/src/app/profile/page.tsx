@@ -1,10 +1,22 @@
 "use client";
 import { Suspense, useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { useAuth } from "@/lib/auth";
 import { apiFetch, apiResponse, formatIst } from "@/lib/api";
-import { useData, useAction, fields, send, resolveMedia, label } from "@/lib/data";
+import {
+  useData,
+  useAction,
+  fields,
+  send,
+  resolveMedia,
+  label,
+  message,
+  FollowEventDetail,
+  emitFollowChange,
+  followActionText,
+} from "@/lib/data";
 import { Crest, Heading, Feedback, Result, Status, Icon } from "@/components/ui";
 import { preparePhoto, SportPhoto } from "@/components/SportPhoto";
 
@@ -59,6 +71,8 @@ type Player = {
 };
 
 type Overview = {
+  styles: string[];
+  styleOptions?: string[];
   privateProfile: boolean;
   sports: { name: string; appearances: number }[];
   memberships: { teamName: string; clubName?: string; role: string; status: string; joinedAt: string; leftAt?: string }[];
@@ -68,6 +82,22 @@ type Overview = {
   followers: number;
   followingCount: number;
   isFollowing: boolean;
+  followsYou?: boolean;
+  mutual?: boolean;
+};
+type ConnectionRow = {
+  kind: "PLAYER" | "TEAM" | "CLUB";
+  targetId: string;
+  userId?: string | null;
+  displayName: string;
+  username?: string | null;
+  publicPlayerId?: string | null;
+  avatarUrl?: string | null;
+  isBetaBot?: boolean;
+  isFollowing: boolean;
+  followsYou: boolean;
+  mutual: boolean;
+  isSelf: boolean;
 };
 
 type CompletionStep = {
@@ -119,6 +149,41 @@ function usePrivatePhoto(path?: string | null) {
   return path && photo?.path === path ? photo.url : "";
 }
 
+function PlayingStyle({info,refresh}:{info:Overview;refresh:()=>void}){
+  const action=useAction();
+  const [selected,select]=useState(info.styles||[]);
+  const [edit,editing]=useState(false);
+  if(!info.styleOptions&&!selected.length)return null;
+  return <div className="playStyle">
+    <div className="between"><small>Playing style · Self-selected</small>
+      {info.styleOptions&&<button className="inline" onClick={()=>{editing(!edit);select(info.styles||[])}}>{edit?"Cancel":"Edit playing style"}</button>}
+    </div>
+    <div className="row">{(edit?info.styleOptions:selected)?.map((name,i)=>{
+      const index=selected.indexOf(name);
+      const icon=<svg viewBox="0 0 24 24" width={18} height={18} fill="none" stroke="currentColor" strokeWidth={2} aria-hidden>
+        <path d={styleArt[name]}/></svg>;
+      return edit?<button type="button" key={name} aria-pressed={index!==-1} disabled={action.busy || (selected.length>=3&&index<0)} onClick={()=>select(index>=0?selected.filter(n=>n!==name):[...selected,name])}>{icon}{name}{index===0&&" · Primary"}</button>:<span key={name} className={i===0?"primary":""}>{icon}{name}</span>
+    })}</div>
+    {edit&&<><p>Choose your main style first, then up to two more. Tap again to remove.</p>
+      <button className="btn" disabled={action.busy} onClick={()=>action.run(async()=>{await send("/me/profile/styles",selected,"PUT");editing(false);refresh()})}>Save style</button><Feedback state={action}/></>}
+  </div>
+}
+
+const styleArt:Record<string,string>={
+  "Fierce Competitor": "M14 2 5 14h6l-1 8 9-13h-6Z",
+  "Cool and Composed": "M2 9Q7 4 12 9T22 9M2 15Q7 10 12 15T22 15",
+  "Tactical Thinker": "M3 20 12 11 20 4M13 4H20V11M4 4l5 5M4 9l5-5",
+  "Team Player": "M2 18v-3l5-3 5 3 5-3 5 3v3M7 4a3 3 0 1 0 .1 0M17 4a3 3 0 1 0 .1 0",
+  "Here for Fun": "M4 11q8 19 16 0M8 6v3M16 6v3",
+  "Weekend Warrior": "M3 5h18v16H3zM3 10h18M8 2v6M16 2v6M8 15l3 3 5-5",
+  "Fitness Enthusiast": "M2 12h5l3-8 4 16 3-8h5",
+  "Social Player": "M3 4h18v13h-9l-6 4v-4H3zM7 10h10",
+  "Rising Talent": "M12 2l3 7 7 1-5 5 1 7-6-4-6 4 1-7-5-5 7-1z",
+  "All-Rounder": "M12 2a10 10 0 1 0 .1 0M2 12h20M12 2v20",
+  "Competitive Athlete": "M5 3h14v7q-7 10-14 0zM12 15v6M6 21h12",
+  "Friendly Challenger": "M2 8l7-3 5 2 3-1 5 2M2 16l7 4 8-7-5-4-4 4"
+};
+
 function PlayerView() {
   const { user } = useAuth();
   const params = useSearchParams();
@@ -138,8 +203,111 @@ function PlayerView() {
   const [previewLayout, setPreviewLayout] = useState<string | null>(null);
   const [dirty, setDirty] = useState(false);
   const [dismissedCard, setDismissedCard] = useState(false);
+  const [followState, setFollowState] = useState<{
+    followers: number;
+    followingCount: number;
+    isFollowing: boolean;
+    followsYou: boolean;
+    mutual: boolean;
+  } | null>(null);
+  const [followBusy, setFollowBusy] = useState(false);
+  const [followErr, setFollowErr] = useState("");
+  const [connTab, setConnTab] = useState<"followers" | "following" | null>(null);
   const photoInput = useRef<HTMLInputElement>(null);
   const coverInput = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    setFollowState(null);
+    setFollowErr("");
+  }, [id]);
+
+  useEffect(() => {
+    if (!ov.data) return;
+    setFollowState({
+      followers: ov.data.followers,
+      followingCount: ov.data.followingCount,
+      isFollowing: ov.data.isFollowing,
+      followsYou: !!ov.data.followsYou,
+      mutual: !!(ov.data.mutual ?? (ov.data.isFollowing && ov.data.followsYou)),
+    });
+  }, [ov.data]);
+
+  useEffect(() => {
+    const onFollow = (e: Event) => {
+      const d = (e as CustomEvent<FollowEventDetail>).detail;
+      if (!d || !id) return;
+      if (d.kind === "PLAYER" && d.targetId === id) {
+        setFollowState((prev) =>
+          prev
+            ? {
+                ...prev,
+                isFollowing: d.isFollowing,
+                followsYou: d.followsYou ?? prev.followsYou,
+                mutual:
+                  d.mutual ??
+                  (d.isFollowing && (d.followsYou ?? prev.followsYou)),
+                followers: d.followers ?? prev.followers,
+              }
+            : prev,
+        );
+      }
+      if (isSelf && d.viewerFollowingCount !== undefined) {
+        setFollowState((prev) =>
+          prev ? { ...prev, followingCount: d.viewerFollowingCount! } : prev,
+        );
+      }
+    };
+    window.addEventListener("pg-follow", onFollow);
+    return () => window.removeEventListener("pg-follow", onFollow);
+  }, [id, isSelf]);
+
+  async function toggleProfileFollow(targetUserId: string) {
+    if (!followState || followBusy) return;
+    const next = !followState.isFollowing;
+    const prev = followState;
+    setFollowBusy(true);
+    setFollowErr("");
+    setFollowState({
+      ...prev,
+      isFollowing: next,
+      mutual: next && prev.followsYou,
+      followers: Math.max(0, prev.followers + (next ? 1 : -1)),
+    });
+    try {
+      const res = await send<FollowEventDetail>("/social/follow", {
+        kind: "PLAYER",
+        targetId: targetUserId,
+        active: next,
+      });
+      setFollowState((cur) =>
+        cur
+          ? {
+              ...cur,
+              isFollowing: res.isFollowing,
+              followsYou: res.followsYou ?? cur.followsYou,
+              mutual:
+                res.mutual ??
+                (res.isFollowing && (res.followsYou ?? cur.followsYou)),
+              followers: res.followers ?? cur.followers,
+            }
+          : cur,
+      );
+      emitFollowChange({
+        kind: "PLAYER",
+        targetId: targetUserId,
+        isFollowing: res.isFollowing,
+        followsYou: res.followsYou,
+        mutual: res.mutual,
+        followers: res.followers,
+        viewerFollowingCount: res.viewerFollowingCount,
+      });
+    } catch (e) {
+      setFollowState(prev);
+      setFollowErr(message(e));
+    } finally {
+      setFollowBusy(false);
+    }
+  }
 
   const restricted = p.data?.profileVisibility !== "PUBLIC";
   const privateCover = usePrivatePhoto(restricted ? p.data?.coverUrl : null);
@@ -252,29 +420,52 @@ function PlayerView() {
                         </div>
                       </div>
                     </div>
-                    <div className="row">
-                      {ov.data && (
-                        <small>
-                          <strong>{ov.data.followers}</strong> followers · <strong>{ov.data.followingCount}</strong> following
-                        </small>
+                    <div className="row" style={{ flexWrap: "wrap", gap: 8 }}>
+                      {followState && (
+                        <div className="row" style={{ gap: 6 }}>
+                          <button
+                            type="button"
+                            className="pgConnLink"
+                            onClick={() => setConnTab("followers")}
+                          >
+                            <strong>{followState.followers}</strong>{" "}
+                            {followState.followers === 1 ? "follower" : "followers"}
+                          </button>
+                          <span aria-hidden>·</span>
+                          <button
+                            type="button"
+                            className="pgConnLink"
+                            onClick={() => setConnTab("following")}
+                          >
+                            <strong>{followState.followingCount}</strong> following
+                          </button>
+                        </div>
                       )}
-                      {user && !isSelf && (
-                        <button
-                          className={ov.data?.isFollowing ? "btn secondary" : "btn lime"}
-                          disabled={a.busy}
-                          onClick={() =>
-                            a.run(async () => {
-                              await send("/social/follow", {
-                                kind: "PLAYER",
-                                targetId: v.userId,
-                                active: !ov.data?.isFollowing,
-                              });
-                              ov.reload();
-                            })
-                          }
-                        >
-                          {ov.data?.isFollowing ? "Following" : "Follow"}
-                        </button>
+                      {user && !isSelf && followState && (
+                        <>
+                          {followState.mutual ? (
+                            <span className="rolePill">Mutual</span>
+                          ) : followState.followsYou && !followState.isFollowing ? (
+                            <span className="rolePill">Follows you</span>
+                          ) : null}
+                          <button
+                            type="button"
+                            className={
+                              followState.isFollowing
+                                ? "btn secondary"
+                                : "btn lime"
+                            }
+                            disabled={followBusy}
+                            onClick={() => toggleProfileFollow(v.userId)}
+                          >
+                            {followBusy
+                              ? "Updating…"
+                              : followActionText(
+                                  followState.isFollowing,
+                                  followState.followsYou,
+                                )}
+                          </button>
+                        </>
                       )}
                       {isSelf && (
                         <button className="btn lime" onClick={() => setTab("EDIT")}>
@@ -283,6 +474,19 @@ function PlayerView() {
                       )}
                     </div>
                   </div>
+                  {followErr && (
+                    <p className="error" role="alert">
+                      {followErr}
+                    </p>
+                  )}
+                  {connTab && (
+                    <ConnectionsModal
+                      userId={v.userId}
+                      initialTab={connTab}
+                      onClose={() => setConnTab(null)}
+                    />
+                  )}
+                  {ov.data && <PlayingStyle key={id} info={ov.data} refresh={ov.reload}/>}
                   {isSelf && pct !== undefined && pct < 100 && !dismissedCard && (
                     <div className="item compact flow" role="region" aria-label="Profile completion">
                       <div className="between">
@@ -724,5 +928,218 @@ function PlayerView() {
         }}
       </Result>
     </>
+  );
+}
+
+function ConnectionsModal({
+  userId,
+  initialTab,
+  onClose,
+}: {
+  userId: string;
+  initialTab: "followers" | "following";
+  onClose: () => void;
+}) {
+  const { user } = useAuth();
+  const [tab, setTab] = useState<"followers" | "following">(initialTab);
+  const [rows, setRows] = useState<ConnectionRow[] | null>(null);
+  const [err, setErr] = useState("");
+  const [busyId, setBusyId] = useState<string | null>(null);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    setRows(null);
+    setErr("");
+    apiFetch<ConnectionRow[]>(
+      `/social/players/${encodeURIComponent(userId)}/connections?tab=${tab}`,
+      { signal: controller.signal },
+    )
+      .then((data) => {
+        if (!controller.signal.aborted) setRows(data);
+      })
+      .catch((e) => {
+        if (!controller.signal.aborted) setErr(message(e));
+      });
+    return () => controller.abort();
+  }, [userId, tab]);
+
+  async function toggleRow(row: ConnectionRow) {
+    const key = `${row.kind}:${row.targetId}`;
+    if (busyId === key) return;
+    const next = !row.isFollowing;
+    setBusyId(key);
+    setErr("");
+    setRows((cur) =>
+      cur
+        ? cur.map((r) =>
+            r.kind === row.kind && r.targetId === row.targetId
+              ? { ...r, isFollowing: next, mutual: next && r.followsYou }
+              : r,
+          )
+        : cur,
+    );
+    try {
+      const res = await send<FollowEventDetail>("/social/follow", {
+        kind: row.kind,
+        targetId: row.targetId,
+        active: next,
+      });
+      setRows((cur) =>
+        cur
+          ? cur.map((r) =>
+              r.kind === row.kind && r.targetId === row.targetId
+                ? {
+                    ...r,
+                    isFollowing: res.isFollowing,
+                    followsYou: res.followsYou ?? r.followsYou,
+                    mutual:
+                      res.mutual ??
+                      (res.isFollowing && (res.followsYou ?? r.followsYou)),
+                  }
+                : r,
+            )
+          : cur,
+      );
+      emitFollowChange({
+        kind: row.kind,
+        targetId: row.targetId,
+        isFollowing: res.isFollowing,
+        followsYou: res.followsYou,
+        mutual: res.mutual,
+        followers: res.followers,
+        viewerFollowingCount: res.viewerFollowingCount,
+      });
+    } catch (e) {
+      setRows((cur) =>
+        cur
+          ? cur.map((r) =>
+              r.kind === row.kind && r.targetId === row.targetId ? row : r,
+            )
+          : cur,
+      );
+      setErr(message(e));
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  return createPortal(
+    <div
+      className="pgConnBackdrop"
+      role="dialog"
+      aria-modal="true"
+      aria-label="Followers and following"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+    >
+      <div className="pgConnModal">
+        <div className="pgConnModalHead">
+          <div className="segments" role="tablist">
+            <button
+              type="button"
+              role="tab"
+              aria-pressed={tab === "followers"}
+              aria-selected={tab === "followers"}
+              onClick={() => setTab("followers")}
+            >
+              Followers
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-pressed={tab === "following"}
+              aria-selected={tab === "following"}
+              onClick={() => setTab("following")}
+            >
+              Following
+            </button>
+          </div>
+          <button
+            type="button"
+            className="btn secondary"
+            onClick={onClose}
+            aria-label="Close connections"
+          >
+            Close
+          </button>
+        </div>
+        <div className="pgConnList">
+          {err && (
+            <p className="error" role="alert">
+              {err}
+            </p>
+          )}
+          {rows === null && !err && (
+            <small className="muted">Loading {tab}…</small>
+          )}
+          {rows && rows.length === 0 && (
+            <small className="muted">
+              {tab === "followers"
+                ? "No followers yet."
+                : "Not following anyone yet."}
+            </small>
+          )}
+          {rows?.map((r) => {
+            const href =
+              r.kind === "PLAYER"
+                ? `/profile?id=${r.targetId}`
+                : r.kind === "TEAM"
+                  ? `/teams?id=${r.targetId}`
+                  : "/clubs";
+            const busy = busyId === `${r.kind}:${r.targetId}`;
+            return (
+              <div className="pgConnRow" key={`${r.kind}:${r.targetId}`}>
+                <Link
+                  href={href}
+                  onClick={onClose}
+                  className="pgMemberMain"
+                  style={{ textDecoration: "none", color: "inherit", flex: 1 }}
+                >
+                  <Crest name={r.displayName} src={r.avatarUrl} size={38} />
+                  <div style={{ minWidth: 0 }}>
+                    <div className="row" style={{ gap: 6 }}>
+                      <strong>{r.displayName}</strong>
+                      {r.isBetaBot && (
+                        <span className="pgBotTag">Beta Bot User</span>
+                      )}
+                      {r.kind !== "PLAYER" && (
+                        <span className="pgBotTag">{label(r.kind)}</span>
+                      )}
+                    </div>
+                    <small className="muted">
+                      {r.mutual
+                        ? "Mutual"
+                        : r.followsYou
+                          ? "Follows you"
+                          : r.username
+                            ? `@${r.username}`
+                            : r.publicPlayerId || label(r.kind)}
+                    </small>
+                  </div>
+                </Link>
+                {user && !r.isSelf && (
+                  <button
+                    type="button"
+                    className={
+                      r.isFollowing
+                        ? "pgFollowBtn is-following"
+                        : r.followsYou
+                          ? "pgFollowBtn is-back"
+                          : "pgFollowBtn"
+                    }
+                    disabled={busy}
+                    onClick={() => toggleRow(r)}
+                  >
+                    {followActionText(r.isFollowing, r.followsYou)}
+                  </button>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      </div>
+    </div>,
+    document.body,
   );
 }

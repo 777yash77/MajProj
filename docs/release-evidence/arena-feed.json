@@ -1,0 +1,26 @@
+{
+  "browser": "159.0.8154.113",
+  "samples": [
+    {
+      "trial": 1,
+      "likeSettledMs": 247,
+      "apiMs": 44,
+      "scrollShift": 0,
+      "heapAfterGc": 5493560
+    },
+    {
+      "trial": 2,
+      "likeSettledMs": 248,
+      "apiMs": 41,
+      "scrollShift": 0,
+      "heapAfterGc": 5549572
+    },
+    {
+      "trial": 3,
+      "likeSettledMs": 109,
+      "apiMs": 25,
+      "scrollShift": 0,
+      "heapAfterGc": 5317748
+    }
+  ]
+}
