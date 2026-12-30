@@ -1,3 +1,4 @@
+import '../../core/match_icon.dart';
 import 'dart:math';
 import '../../core/api/api_client.dart' show PlayGridApiException;
 import 'package:dio/dio.dart';
@@ -283,7 +284,7 @@ class _Thread extends ConsumerState<Thread> {
                                 maxWidth:
                                     MediaQuery.sizeOf(context).width * .8),
                             decoration: BoxDecoration(
-                                borderRadius: BorderRadius.circular(16),
+                                borderRadius: BorderRadius.circular(10),
                                 color: own
                                     ? Theme.of(context)
                                         .colorScheme
@@ -302,7 +303,9 @@ class _Thread extends ConsumerState<Thread> {
                                   if (m['photo'] == true)
                                     Attachment("$path/${m['id']}/photo",
                                         key: ValueKey(m['id'])),
-                                  Text(m['body']),
+                                  QuickReveal(
+                                      key: ValueKey(m['id']),
+                                      child: Text(m['body'])),
                                   Text(
                                       "${localTime(m['createdAt'])}${m['seen'] == true ? ' · Read' : ''}",
                                       style: Theme.of(context)

@@ -170,13 +170,13 @@ class _Games extends ConsumerState<Games> {
                         Container(
                           padding: const EdgeInsets.all(12),
                           decoration: BoxDecoration(
-                            color: const Color(0xff191621),
+                            color: const Color(0xff0d0d0d),
                             borderRadius: BorderRadius.circular(14),
                           ),
                           child: Row(
                             children: [
                               const Icon(Icons.shield_outlined,
-                                  color: Color(0xffffab98), size: 22),
+                                  color: Color(0xffff856c), size: 22),
                               const SizedBox(width: 10),
                               Expanded(
                                 child: Text(

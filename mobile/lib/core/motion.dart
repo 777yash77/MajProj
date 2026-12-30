@@ -1,4 +1,5 @@
 import 'package:material_ui/material_ui.dart';
+import 'match_icon.dart';
 
 /// Centralized PlayGrid Motion Design System tokens for Flutter.
 /// Mirrors web CSS tokens (--dur-*, --ease-*) and strictly respects reduced-motion accessibility.
@@ -83,12 +84,15 @@ class _RankBadgeState extends State<RankBadge> {
     final dark =
         widget.onDark || Theme.of(context).brightness == Brightness.dark;
     final palette = _tierPalettes[_key] ?? _tierPalettes['BRONZE']!;
-    final emblem = Semantics(
-        label: palette.label,
-        child: RepaintBoundary(
-            child: CustomPaint(
-                size: Size(widget.size * 8 / 7, widget.size),
-                painter: _EpicTierPainter(_key, palette))));
+    final emblem = QuickReveal(
+        key: ValueKey(_key),
+        pop: true,
+        child: Semantics(
+            label: palette.label,
+            child: RepaintBoundary(
+                child: CustomPaint(
+                    size: Size(widget.size * 8 / 7, widget.size),
+                    painter: _EpicTierPainter(_key, palette)))));
     if (!widget.showLabel) return emblem;
     return Row(
       mainAxisSize: MainAxisSize.min,
@@ -251,181 +255,251 @@ class _EpicTierPainter extends CustomPainter {
   static const cuts = <String, List<List<Offset>>>{
     'BRONZE': [
       [
-        Offset(32, 4),
-        Offset(54, 12),
-        Offset(52, 35),
+        Offset(7, 9),
+        Offset(23, 4),
+        Offset(41, 4),
+        Offset(57, 9),
+        Offset(57, 20),
+        Offset(51, 24),
+        Offset(51, 38),
         Offset(32, 53),
-        Offset(12, 35),
-        Offset(10, 12)
+        Offset(13, 38),
+        Offset(13, 24),
+        Offset(7, 20)
       ],
       [
-        Offset(15, 16),
-        Offset(32, 10),
-        Offset(49, 16),
-        Offset(47, 32),
+        Offset(12, 13),
+        Offset(24, 9),
+        Offset(40, 9),
+        Offset(52, 13),
+        Offset(52, 18),
+        Offset(46, 22),
+        Offset(46, 35),
         Offset(32, 46),
-        Offset(17, 32)
+        Offset(18, 35),
+        Offset(18, 22),
+        Offset(12, 18)
       ],
       [
-        Offset(20, 20),
-        Offset(32, 26),
-        Offset(44, 20),
-        Offset(44, 28),
-        Offset(32, 37),
-        Offset(20, 28)
-      ]
+        Offset(16, 14),
+        Offset(48, 14),
+        Offset(42, 21),
+        Offset(36, 21),
+        Offset(36, 32),
+        Offset(32, 39),
+        Offset(28, 32),
+        Offset(28, 21),
+        Offset(22, 21)
+      ],
+      [
+        Offset(16, 14),
+        Offset(32, 14),
+        Offset(32, 39),
+        Offset(28, 32),
+        Offset(28, 21),
+        Offset(22, 21)
+      ],
+      [Offset(21, 26), Offset(25, 29), Offset(25, 36), Offset(21, 33)],
+      [Offset(43, 26), Offset(39, 29), Offset(39, 36), Offset(43, 33)]
     ],
     'SILVER': [
       [
-        Offset(2, 12),
-        Offset(21, 14),
-        Offset(32, 2),
-        Offset(43, 14),
-        Offset(62, 12),
-        Offset(53, 30),
-        Offset(45, 32),
-        Offset(45, 40),
+        Offset(1, 8),
+        Offset(23, 14),
+        Offset(32, 3),
+        Offset(41, 14),
+        Offset(63, 8),
+        Offset(56, 23),
+        Offset(47, 26),
+        Offset(53, 27),
+        Offset(46, 36),
+        Offset(40, 37),
         Offset(32, 53),
-        Offset(19, 40),
-        Offset(19, 32),
-        Offset(11, 30)
+        Offset(24, 37),
+        Offset(18, 36),
+        Offset(11, 27),
+        Offset(17, 26),
+        Offset(8, 23)
       ],
       [
-        Offset(11, 19),
-        Offset(24, 21),
+        Offset(9, 15),
+        Offset(25, 20),
         Offset(32, 10),
-        Offset(40, 21),
-        Offset(53, 19),
-        Offset(42, 29),
-        Offset(39, 39),
-        Offset(32, 46),
-        Offset(25, 39),
-        Offset(22, 29)
+        Offset(39, 20),
+        Offset(55, 15),
+        Offset(52, 20),
+        Offset(40, 25),
+        Offset(45, 29),
+        Offset(36, 34),
+        Offset(32, 44),
+        Offset(28, 34),
+        Offset(19, 29),
+        Offset(24, 25),
+        Offset(12, 20)
       ],
-      [Offset(32, 17), Offset(41, 27), Offset(32, 39), Offset(23, 27)]
+      [Offset(32, 15), Offset(39, 26), Offset(32, 39), Offset(25, 26)],
+      [Offset(32, 15), Offset(32, 39), Offset(25, 26)],
+      [Offset(4, 12), Offset(22, 19), Offset(9, 19)],
+      [Offset(60, 12), Offset(42, 19), Offset(55, 19)]
     ],
     'GOLD': [
       [
+        Offset(3, 10),
+        Offset(17, 18),
+        Offset(20, 6),
+        Offset(27, 14),
         Offset(32, 1),
-        Offset(41, 6),
-        Offset(52, 8),
-        Offset(54, 18),
-        Offset(60, 28),
-        Offset(54, 38),
-        Offset(52, 48),
-        Offset(42, 50),
-        Offset(32, 55),
-        Offset(22, 50),
-        Offset(12, 48),
-        Offset(10, 38),
-        Offset(4, 28),
-        Offset(10, 18),
-        Offset(12, 8),
-        Offset(23, 6)
+        Offset(37, 14),
+        Offset(44, 6),
+        Offset(47, 18),
+        Offset(61, 10),
+        Offset(52, 38),
+        Offset(47, 46),
+        Offset(32, 53),
+        Offset(17, 46),
+        Offset(12, 38)
       ],
       [
-        Offset(32, 7),
-        Offset(48, 13),
-        Offset(54, 28),
-        Offset(48, 43),
+        Offset(9, 18),
+        Offset(20, 25),
+        Offset(22, 16),
+        Offset(29, 23),
+        Offset(32, 12),
+        Offset(35, 23),
+        Offset(42, 16),
+        Offset(44, 25),
+        Offset(55, 18),
+        Offset(48, 36),
+        Offset(16, 36)
+      ],
+      [
+        Offset(16, 25),
+        Offset(25, 30),
+        Offset(32, 21),
+        Offset(39, 30),
+        Offset(48, 25),
+        Offset(45, 34),
+        Offset(19, 34)
+      ],
+      [
+        Offset(32, 21),
+        Offset(32, 34),
+        Offset(19, 34),
+        Offset(16, 25),
+        Offset(25, 30)
+      ],
+      [
+        Offset(16, 39),
+        Offset(48, 39),
+        Offset(43, 44),
         Offset(32, 49),
-        Offset(16, 43),
-        Offset(10, 28),
-        Offset(16, 13)
+        Offset(21, 44)
       ],
-      [
-        Offset(17, 20),
-        Offset(26, 26),
-        Offset(32, 15),
-        Offset(38, 26),
-        Offset(47, 20),
-        Offset(42, 37),
-        Offset(22, 37)
-      ]
+      [Offset(32, 39), Offset(45, 39), Offset(32, 47)]
     ],
     'PLATINUM': [
       [
         Offset(32, 1),
-        Offset(43, 14),
-        Offset(59, 6),
-        Offset(54, 23),
-        Offset(62, 30),
-        Offset(48, 37),
-        Offset(49, 50),
-        Offset(38, 46),
+        Offset(40, 11),
+        Offset(51, 10),
+        Offset(50, 21),
+        Offset(63, 28),
+        Offset(50, 35),
+        Offset(51, 46),
+        Offset(40, 45),
         Offset(32, 55),
-        Offset(26, 46),
-        Offset(15, 50),
-        Offset(16, 37),
-        Offset(2, 30),
-        Offset(10, 23),
-        Offset(5, 6),
-        Offset(21, 14)
+        Offset(24, 45),
+        Offset(13, 46),
+        Offset(14, 35),
+        Offset(1, 28),
+        Offset(14, 21),
+        Offset(13, 10),
+        Offset(24, 11)
       ],
       [
-        Offset(32, 9),
-        Offset(41, 21),
-        Offset(51, 16),
-        Offset(46, 28),
-        Offset(53, 30),
-        Offset(42, 34),
-        Offset(40, 42),
-        Offset(32, 47),
-        Offset(24, 42),
-        Offset(22, 34),
-        Offset(11, 30),
-        Offset(18, 28),
-        Offset(13, 16),
-        Offset(23, 21)
+        Offset(32, 7),
+        Offset(39, 16),
+        Offset(46, 15),
+        Offset(45, 23),
+        Offset(55, 28),
+        Offset(45, 33),
+        Offset(46, 41),
+        Offset(39, 40),
+        Offset(32, 49),
+        Offset(25, 40),
+        Offset(18, 41),
+        Offset(19, 33),
+        Offset(9, 28),
+        Offset(19, 23),
+        Offset(18, 15),
+        Offset(25, 16)
       ],
       [
-        Offset(32, 15),
-        Offset(35, 25),
-        Offset(44, 28),
-        Offset(35, 31),
-        Offset(32, 41),
-        Offset(29, 31),
-        Offset(20, 28),
-        Offset(29, 25)
-      ]
+        Offset(32, 10),
+        Offset(36, 24),
+        Offset(50, 28),
+        Offset(36, 32),
+        Offset(32, 46),
+        Offset(28, 32),
+        Offset(14, 28),
+        Offset(28, 24)
+      ],
+      [Offset(32, 10), Offset(32, 28), Offset(14, 28), Offset(28, 24)],
+      [Offset(32, 28), Offset(50, 28), Offset(36, 32), Offset(32, 46)],
+      [Offset(32, 23), Offset(37, 28), Offset(32, 33), Offset(27, 28)]
     ],
     'DIAMOND': [
       [
-        Offset(1, 19),
-        Offset(13, 4),
-        Offset(26, 7),
+        Offset(1, 12),
+        Offset(16, 17),
+        Offset(12, 4),
+        Offset(25, 10),
         Offset(32, 1),
-        Offset(38, 7),
-        Offset(51, 4),
-        Offset(63, 19),
-        Offset(55, 35),
-        Offset(47, 35),
+        Offset(39, 10),
+        Offset(52, 4),
+        Offset(48, 17),
+        Offset(63, 12),
+        Offset(57, 31),
+        Offset(48, 34),
+        Offset(52, 37),
+        Offset(43, 44),
+        Offset(38, 44),
         Offset(32, 55),
-        Offset(17, 35),
-        Offset(9, 35)
+        Offset(26, 44),
+        Offset(21, 44),
+        Offset(12, 37),
+        Offset(16, 34),
+        Offset(7, 31)
       ],
       [
-        Offset(7, 20),
-        Offset(16, 11),
-        Offset(25, 14),
+        Offset(6, 18),
+        Offset(21, 24),
+        Offset(18, 12),
+        Offset(27, 16),
         Offset(32, 8),
-        Offset(39, 14),
-        Offset(48, 11),
-        Offset(57, 20),
-        Offset(50, 29),
-        Offset(45, 28),
+        Offset(37, 16),
+        Offset(46, 12),
+        Offset(43, 24),
+        Offset(58, 18),
+        Offset(54, 28),
+        Offset(44, 32),
         Offset(32, 48),
-        Offset(19, 28),
-        Offset(14, 29)
+        Offset(20, 32),
+        Offset(10, 28)
       ],
       [
-        Offset(15, 21),
-        Offset(23, 15),
-        Offset(32, 19),
-        Offset(41, 15),
-        Offset(49, 21),
-        Offset(32, 42)
-      ]
+        Offset(13, 25),
+        Offset(23, 16),
+        Offset(41, 16),
+        Offset(51, 25),
+        Offset(32, 45)
+      ],
+      [Offset(13, 25), Offset(51, 25), Offset(32, 45)],
+      [Offset(14, 25), Offset(24, 25), Offset(32, 44)],
+      [Offset(50, 25), Offset(40, 25), Offset(32, 44)],
+      [Offset(24, 25), Offset(32, 17), Offset(40, 25), Offset(32, 43)],
+      [Offset(23, 16), Offset(31, 17), Offset(24, 24)],
+      [Offset(41, 16), Offset(33, 17), Offset(40, 24)]
     ],
   };
   @override
@@ -441,7 +515,7 @@ class _EpicTierPainter extends CustomPainter {
               stops: const [0, .33, .47, .55, 1])
           .createShader(const Rect.fromLTWH(0, 0, 64, 56));
     final edge = Paint()
-      ..color = const Color(0xff292238)
+      ..color = const Color(0xff161616)
       ..style = PaintingStyle.stroke
       ..strokeWidth = 1.5
       ..strokeJoin = StrokeJoin.round;
@@ -450,15 +524,22 @@ class _EpicTierPainter extends CustomPainter {
       canvas.drawPath(path, i == 1 ? (Paint()..color = p.coreB) : metal);
       if (i == 0) canvas.drawPath(path, edge);
     }
-    if (key == 'DIAMOND')
+    edge
+      ..strokeWidth = 0.55
+      ..color = p.coreB;
+    for (var i = 3; i < parts.length; i++) {
+      final facet = Path()..addPolygon(parts[i], true);
       canvas.drawPath(
-          Path()
-            ..moveTo(15, 21)
-            ..lineTo(49, 21)
-            ..moveTo(23, 15)
-            ..lineTo(32, 42)
-            ..lineTo(41, 15),
-          edge);
+          facet,
+          Paint()
+            ..color = (i == 3
+                    ? p.coreB
+                    : i.isEven
+                        ? Colors.white
+                        : p.rimA)
+                .withValues(alpha: i == 3 ? 0.4 : 0.72));
+      canvas.drawPath(facet, edge);
+    }
     canvas.restore();
   }
 
@@ -478,7 +559,7 @@ class SkeletonBox extends StatelessWidget {
       height: height,
       width: width,
       decoration: BoxDecoration(
-        color: dark ? const Color(0xff233446) : const Color(0xffe1e7ee),
+        color: dark ? const Color(0xff323232) : const Color(0xffe6e6e6),
         borderRadius: BorderRadius.circular(8),
       ),
     );
@@ -540,7 +621,7 @@ class MatchProgressBar extends StatelessWidget {
                   height: 6,
                   decoration: BoxDecoration(
                     color: i == active && active < 5
-                        ? const Color(0xffffab98)
+                        ? const Color(0xffff856c)
                         : done
                             ? const Color(0xffa33034)
                             : cs.outlineVariant,

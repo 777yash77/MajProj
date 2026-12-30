@@ -31,8 +31,8 @@ class _RewardsScreenState extends ConsumerState<RewardsScreen> {
               child: const Text('Cancel')),
           FilledButton(
               style: FilledButton.styleFrom(
-                backgroundColor: const Color(0xffffab98),
-                foregroundColor: const Color(0xff191621),
+                backgroundColor: const Color(0xffff856c),
+                foregroundColor: const Color(0xff0d0d0d),
               ),
               onPressed: () => Navigator.pop(ctx, true),
               child: const Text('Confirm redeem')),
@@ -97,9 +97,9 @@ class _RewardsScreenState extends ConsumerState<RewardsScreen> {
   @override
   Widget build(BuildContext context) {
     final dark = Theme.of(context).brightness == Brightness.dark;
-    final muted = dark ? const Color(0xff9fb0c2) : const Color(0xff526273);
+    final muted = dark ? const Color(0xffaeaeae) : const Color(0xff606060);
     final green = dark ? const Color(0xff9ce6be) : const Color(0xff1f6542);
-    final border = dark ? const Color(0xff304052) : const Color(0xffdce3ea);
+    final border = dark ? const Color(0xff3e3e3e) : const Color(0xffe2e2e2);
 
     return Scaffold(
       appBar: AppBar(title: const Text('Rewards & Redeem')),
@@ -258,9 +258,9 @@ class _RewardsScreenState extends ConsumerState<RewardsScreen> {
                                 style: affordable
                                     ? FilledButton.styleFrom(
                                         backgroundColor:
-                                            const Color(0xffffab98),
+                                            const Color(0xffff856c),
                                         foregroundColor:
-                                            const Color(0xff191621),
+                                            const Color(0xff0d0d0d),
                                       )
                                     : null,
                                 onPressed: (affordable && !busy)
@@ -511,7 +511,7 @@ class _VoucherCelebrationDialogState extends State<_VoucherCelebrationDialog>
               decoration: BoxDecoration(
                 borderRadius: BorderRadius.circular(10),
                 border: Border.all(
-                  color: const Color(0xffa33034),
+                  color: const Color(0xffb53220),
                   width: 1.4,
                 ),
               ),
@@ -540,8 +540,8 @@ class _VoucherCelebrationDialogState extends State<_VoucherCelebrationDialog>
                 ),
                 FilledButton(
                   style: FilledButton.styleFrom(
-                    backgroundColor: const Color(0xffffab98),
-                    foregroundColor: const Color(0xff191621),
+                    backgroundColor: const Color(0xffff856c),
+                    foregroundColor: const Color(0xff0d0d0d),
                   ),
                   onPressed: () => Navigator.pop(context),
                   child: const Text('Done'),
@@ -575,9 +575,9 @@ class _BurstBadge extends StatelessWidget {
             height: 58,
             decoration: const BoxDecoration(
               shape: BoxShape.circle,
-              color: Color(0xffffab98),
+              color: Color(0xffff856c),
             ),
-            child: const Icon(Icons.check, size: 30, color: Color(0xff191621)),
+            child: const Icon(Icons.check, size: 30, color: Color(0xff0d0d0d)),
           ),
         ),
       ],
@@ -593,7 +593,7 @@ class _BurstPainter extends CustomPainter {
     final c = Offset(size.width / 2, size.height / 2);
     final opacity = t < 0.35 ? t / 0.35 : (1 - (t - 0.35) / 0.65).clamp(0.0, 1.0);
     final paint = Paint()
-      ..color = const Color(0xffffab98).withValues(alpha: opacity)
+      ..color = const Color(0xffff856c).withValues(alpha: opacity)
       ..strokeWidth = 3.2
       ..strokeCap = StrokeCap.round;
     final r1 = 22 + 16 * t;

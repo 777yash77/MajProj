@@ -1,3 +1,4 @@
+import '../../core/match_icon.dart';
 import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
@@ -63,13 +64,13 @@ IconData _sportIcon(String? raw) {
       return (
         label: 'Match Invite',
         icon: Icons.sports_kabaddi_outlined,
-        color: const Color(0xff0e7490),
+        color: const Color(0xff606060),
       );
     case 'HIGHLIGHT':
       return (
         label: 'Highlight',
         icon: Icons.movie_filter_outlined,
-        color: const Color(0xff6d28d9),
+        color: const Color(0xff4b4b4b),
       );
     case 'RESULT':
       return (
@@ -81,7 +82,7 @@ IconData _sportIcon(String? raw) {
       return (
         label: 'Training',
         icon: Icons.bolt,
-        color: const Color(0xff1d4ed8),
+        color: const Color(0xff525252),
       );
     case 'VENUE':
       return (
@@ -105,13 +106,13 @@ IconData _sportIcon(String? raw) {
       return (
         label: 'Discussion',
         icon: Icons.forum_outlined,
-        color: const Color(0xff475569),
+        color: const Color(0xff545454),
       );
     default:
       return (
         label: 'Update',
         icon: Icons.article_outlined,
-        color: const Color(0xff475569),
+        color: const Color(0xff545454),
       );
   }
 }
@@ -119,7 +120,8 @@ IconData _sportIcon(String? raw) {
 ({String text, List<String> tags}) _parsePostCopy(String? raw) {
   final safe = (raw ?? '')
       .replaceAll(RegExp(r'\s*\[[0-9a-zA-Z_-]{1,8}\]\s*$'), '')
-      .replaceAll(RegExp(r'\s*\(synthetic demo post\)\.?', caseSensitive: false), '')
+      .replaceAll(
+          RegExp(r'\s*\(synthetic demo post\)\.?', caseSensitive: false), '')
       .trim();
   final tags = <String>[];
   final seen = <String>{};
@@ -427,7 +429,10 @@ class _Community extends ConsumerState<Community> {
                 flex: 2,
                 child: Choice(
                   'Sport',
-                  {'': 'All', for (final key in sports.keys) key: sportLabel(key)},
+                  {
+                    '': 'All',
+                    for (final key in sports.keys) key: sportLabel(key)
+                  },
                   sport,
                   (v) {
                     sport = v;
@@ -439,10 +444,9 @@ class _Community extends ConsumerState<Community> {
                 tooltip: 'Publish',
                 icon: const Icon(Icons.edit_outlined),
                 onPressed: () async {
-                  final audience =
-                      ['NATIONAL', 'STATE'].contains(category)
-                          ? category
-                          : 'DISTRICT';
+                  final audience = ['NATIONAL', 'STATE'].contains(category)
+                      ? category
+                      : 'DISTRICT';
                   final saved = await Navigator.push(
                     context,
                     MaterialPageRoute(builder: (_) => Compose(audience)),
@@ -588,8 +592,8 @@ class _PostCard extends StatelessWidget {
     final meta = _postTypeMeta(p['postType'] as String?);
     final copy = _parsePostCopy(p['body'] as String?);
     final hasPhoto = (p['photoDescription'] ?? '').toString().isNotEmpty;
-    final showBackdrop =
-        !hasPhoto && (p['postType'] == 'HIGHLIGHT' || p['postType'] == 'RESULT');
+    final showBackdrop = !hasPhoto &&
+        (p['postType'] == 'HIGHLIGHT' || p['postType'] == 'RESULT');
     final cs = Theme.of(context).colorScheme;
     final dark = Theme.of(context).brightness == Brightness.dark;
 
@@ -651,12 +655,13 @@ class _PostCard extends StatelessWidget {
                 ),
                 if (p['mine'] != true)
                   TextButton(
-                    onPressed:
-                        followBusy ? null : () => onReact('follow', 'following'),
+                    onPressed: followBusy
+                        ? null
+                        : () => onReact('follow', 'following'),
                     style: (p['followsYou'] == true && p['following'] != true)
                         ? TextButton.styleFrom(
-                            backgroundColor: const Color(0xffffab98),
-                            foregroundColor: const Color(0xff191621),
+                            backgroundColor: const Color(0xffff856c),
+                            foregroundColor: const Color(0xff0d0d0d),
                             padding: const EdgeInsets.symmetric(horizontal: 12),
                             minimumSize: const Size(0, 34),
                           )
@@ -779,7 +784,8 @@ class _PostCard extends StatelessWidget {
                   height: 190,
                   fit: BoxFit.cover,
                   semanticLabel: p['photoDescription'],
-                  errorBuilder: (_, __, ___) => Text('${p['photoDescription']}'),
+                  errorBuilder: (_, __, ___) =>
+                      Text('${p['photoDescription']}'),
                 ),
               ),
             ] else if (showBackdrop) ...[
@@ -806,7 +812,7 @@ class _PostCard extends StatelessWidget {
                             gradient: LinearGradient(
                               begin: Alignment.topCenter,
                               end: Alignment.bottomCenter,
-                              colors: [Color(0x22081018), Color(0xBD081018)],
+                              colors: [Color(0x220f0f0f), Color(0xBD0f0f0f)],
                             ),
                           ),
                         ),
@@ -820,7 +826,7 @@ class _PostCard extends StatelessWidget {
                                 padding: const EdgeInsets.symmetric(
                                     horizontal: 9, vertical: 4),
                                 decoration: BoxDecoration(
-                                  color: const Color(0x99081018),
+                                  color: const Color(0x990f0f0f),
                                   borderRadius: BorderRadius.circular(999),
                                 ),
                                 child: const Text(
@@ -837,13 +843,13 @@ class _PostCard extends StatelessWidget {
                                 width: 34,
                                 height: 34,
                                 decoration: const BoxDecoration(
-                                  color: Color(0xffffab98),
+                                  color: Color(0xffff856c),
                                   shape: BoxShape.circle,
                                 ),
                                 child: const Icon(
                                   Icons.play_arrow,
                                   size: 20,
-                                  color: Color(0xff191621),
+                                  color: Color(0xff0d0d0d),
                                 ),
                               ),
                             ],
@@ -868,28 +874,27 @@ class _PostCard extends StatelessWidget {
                   style: TextButton.styleFrom(
                     visualDensity: VisualDensity.compact,
                     foregroundColor: p['liked'] == true
-                        ? const Color(0xffe11d48)
+                        ? const Color(0xffc33624)
                         : cs.onSurfaceVariant,
                   ),
-                  icon: Icon(
-                    p['liked'] == true
-                        ? Icons.favorite
-                        : Icons.favorite_outline,
-                    size: 18,
-                  ),
+                  icon: QuickReveal(
+                      key: ValueKey(p['liked']),
+                      pop: true,
+                      child: p['liked'] == true
+                          ? const Icon(Icons.favorite, size: 19)
+                          : const MatchIcon(MatchSymbol.heart, size: 19)),
                   label: Text("${p['likes']}"),
                 ),
                 IconButton(
                   tooltip: 'Bookmark',
                   visualDensity: VisualDensity.compact,
                   onPressed: () => onReact('bookmark', 'saved'),
-                  icon: Icon(
-                    p['saved'] == true
-                        ? Icons.bookmark
-                        : Icons.bookmark_outline,
-                    size: 19,
-                    color: p['saved'] == true ? cs.primary : null,
-                  ),
+                  icon: QuickReveal(
+                      key: ValueKey(p['saved']),
+                      pop: true,
+                      child: p['saved'] == true
+                          ? Icon(Icons.bookmark, size: 20, color: cs.primary)
+                          : const MatchIcon(MatchSymbol.bookmark, size: 20)),
                 ),
                 IconButton(
                   tooltip: 'Open in Clips',
@@ -931,8 +936,8 @@ class _ClipsFeed extends StatefulWidget {
   final String? error;
   final Set<String> pending;
   final VoidCallback onRetry;
-  final Future<void> Function(Data p, String action, String key, {bool? forceOn})
-      onReact;
+  final Future<void> Function(Data p, String action, String key,
+      {bool? forceOn}) onReact;
   final void Function(Data p) onComment;
   final void Function(String tag) onTagTap;
   const _ClipsFeed({
@@ -1041,9 +1046,9 @@ class _ClipsFeedState extends State<_ClipsFeed>
                         begin: Alignment.topLeft,
                         end: Alignment.bottomRight,
                         colors: [
-                          Color(0xff0b1520),
-                          Color(0xff132a36),
-                          Color(0xff0a131c),
+                          Color(0xff141414),
+                          Color(0xff262626),
+                          Color(0xff121212),
                         ],
                       ),
                     ),
@@ -1090,10 +1095,10 @@ class _ClipsFeedState extends State<_ClipsFeed>
                         end: Alignment.bottomCenter,
                         stops: [0, 0.25, 0.55, 1],
                         colors: [
-                          Color(0x99060B11),
+                          Color(0x990b0b0b),
                           Colors.transparent,
-                          Color(0x55060B11),
-                          Color(0xEB060B11),
+                          Color(0x550b0b0b),
+                          Color(0xEB0b0b0b),
                         ],
                       ),
                     ),
@@ -1119,7 +1124,7 @@ class _ClipsFeedState extends State<_ClipsFeed>
                             padding: const EdgeInsets.symmetric(
                                 horizontal: 9, vertical: 5),
                             decoration: BoxDecoration(
-                              color: const Color(0x99080E14),
+                              color: const Color(0x990d0d0d),
                               borderRadius: BorderRadius.circular(999),
                               border: Border.all(
                                 color: Colors.white.withValues(alpha: 0.2),
@@ -1159,7 +1164,7 @@ class _ClipsFeedState extends State<_ClipsFeed>
                           padding: const EdgeInsets.symmetric(
                               horizontal: 8, vertical: 4),
                           decoration: BoxDecoration(
-                            color: const Color(0x88080E14),
+                            color: const Color(0x880d0d0d),
                             borderRadius: BorderRadius.circular(999),
                           ),
                           child: Text(
@@ -1173,7 +1178,7 @@ class _ClipsFeedState extends State<_ClipsFeed>
                         ),
                         const SizedBox(width: 6),
                         Material(
-                          color: const Color(0x99080E14),
+                          color: const Color(0x990d0d0d),
                           shape: const CircleBorder(),
                           child: InkWell(
                             customBorder: const CircleBorder(),
@@ -1222,7 +1227,7 @@ class _ClipsFeedState extends State<_ClipsFeed>
                               : Icons.bookmark_outline,
                           label: clip['saved'] == true ? 'Saved' : 'Save',
                           color: clip['saved'] == true
-                              ? const Color(0xffffab98)
+                              ? const Color(0xffff856c)
                               : Colors.white,
                           onTap: () =>
                               widget.onReact(clip, 'bookmark', 'saved'),
@@ -1312,11 +1317,11 @@ class _ClipsFeedState extends State<_ClipsFeed>
                                         clip, 'follow', 'following'),
                                 style: OutlinedButton.styleFrom(
                                   foregroundColor: clip['following'] == true
-                                      ? const Color(0xffffab98)
+                                      ? const Color(0xffff856c)
                                       : Colors.white,
                                   side: BorderSide(
                                     color: clip['following'] == true
-                                        ? const Color(0xffffab98)
+                                        ? const Color(0xffff856c)
                                         : Colors.white.withValues(alpha: 0.6),
                                   ),
                                   minimumSize: const Size(0, 30),
@@ -1394,7 +1399,7 @@ class _ClipsFeedState extends State<_ClipsFeed>
                                   child: Text(
                                     '#$tag',
                                     style: const TextStyle(
-                                      color: Color(0xffffab98),
+                                      color: Color(0xffff856c),
                                       fontWeight: FontWeight.w700,
                                       fontSize: 12,
                                     ),
@@ -1433,7 +1438,7 @@ class _RailAction extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         children: [
           Material(
-            color: const Color(0x88080E14),
+            color: const Color(0x880d0d0d),
             shape: CircleBorder(
               side: BorderSide(color: Colors.white.withValues(alpha: 0.2)),
             ),

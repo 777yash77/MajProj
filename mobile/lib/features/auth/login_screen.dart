@@ -42,7 +42,7 @@ class _Login extends ConsumerState<LoginScreen> {
                   gradient: LinearGradient(
                     begin: Alignment.topCenter,
                     end: Alignment.bottomCenter,
-                    colors: [Color(0x22081018), Color(0xd6081018)],
+                    colors: [Color(0x220f0f0f), Color(0xd60f0f0f)],
                   ),
                 ),
               ),

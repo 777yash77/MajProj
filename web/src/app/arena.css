@@ -1,18 +1,18 @@
 /* Arena Signature. Keep existing semantic aliases for older feature screens. */
 :root {
-  --plum:#191621; --violet:#30283d; --carbon:#272730; --coral:#e64d45;
-  --porcelain:#f7f4ef; --glacier:#4e98b8; --champagne:#d5ab62; --silver:#a5a1b2;
-  --bg:var(--porcelain); --ink:var(--carbon); --green:#a33034; --soft:#fbe6df;
-  --line:#dfd9d4; --stroke:#857b85; --muted:#62586b; --nav:var(--plum); --lime:#ffab98;
-  --radius:12px; --brandAction:#ac3231; --onAction:#fff; --blueInk:#235f78;
-  --elevation:0 8px 22px -17px #35294255;
+  --plum:#0d0d0d; --violet:#222222; --carbon:#222222; --coral:#e64b35;
+  --porcelain:#f3f1ed; --glacier:#c9a66b; --champagne:#c9a66b; --silver:#999999;
+  --bg:var(--porcelain); --ink:var(--carbon); --green:#b53220; --soft:#fbe5dc;
+  --line:#dfd9d4; --stroke:#857b85; --muted:#5c5c5c; --nav:var(--plum); --lime:#ff856c;
+  --radius:12px; --brandAction:#0d0d0d; --onAction:#fff; --blueInk:#765319;
+  --elevation:0 8px 22px -17px #0d0d0d55;
 }
 :root[data-theme="dark"] {
-  --bg:var(--plum); --surface:#262130; --ink:var(--porcelain); --green:#ffac97;
-  --soft:#492939; --line:#494052; --stroke:#988da5; --muted:#c5bece;
-  --brandAction:#ffac97; --onAction:var(--plum); --blueInk:#96d7ef;
+  --bg:var(--plum); --surface:#222222; --ink:var(--porcelain); --green:#ff856c;
+  --soft:#44251e; --line:#444444; --stroke:#929292; --muted:#c1c1c1;
+  --brandAction:#ff856c; --onAction:var(--plum); --blueInk:#efcb8e;
 }
-.top {background:var(--plum);border-bottom:1px solid #42374d}
+.top {background:var(--plum);border-bottom:1px solid #3c3c3c}
 .top nav a[aria-current=page] {box-shadow:inset 0 -3px var(--coral)}
 .card,.conversation {box-shadow:var(--elevation)}
 .btn,.attachBtn,.scopeTabs button {border-radius:9px;font-weight:800;letter-spacing:-.01em}
@@ -25,7 +25,7 @@ input[type=checkbox],input[type=radio] {accent-color:var(--green)}
 h1,h2,h3 {text-wrap:balance}
 .profileCover {min-height:clamp(146px,22vw,265px);background-position:center;background-size:cover}
 .pgProfileShell.pgTheme-CLASSIC {
-  --p-banner:repeating-radial-gradient(ellipse 64% 182% at 87% -21%,transparent 0 17px,#ffcbc024 18px 19px,transparent 20px 36px),linear-gradient(118deg,#191621 10%,#422e4d 56%,#ab413e);
+  --p-banner:repeating-radial-gradient(ellipse 64% 182% at 87% -21%,transparent 0 17px,#ffcbc024 18px 19px,transparent 20px 36px),linear-gradient(118deg,#0d0d0d 10%,#292929 56%,#8c3425);
 }
 .playStyle {display:grid;gap:9px;padding-block:12px;border-top:1px solid var(--line)}
 .playStyle :is(span,button:not(.inline,.btn)) {display:inline-flex;align-items:center;gap:7px;border-radius:8px;border:1px solid var(--line);padding:8px 11px;font-size:.84rem;font-weight:700}
@@ -47,9 +47,9 @@ h1,h2,h3 {text-wrap:balance}
 .arenaBoard {font-variant-numeric:tabular-nums}
 .arenaFilters {display:grid;grid-template-columns:1fr 1fr 1.5fr 1fr 1.25fr;gap:12px}
 .arenaFilters :is(select,input) {width:100%;height:46px}
-.arenaStrip {display:flex;align-items:center;justify-content:space-between;gap:18px;flex-wrap:wrap;border-radius:14px;padding:clamp(18px,3vw,36px);color:#fff;background:repeating-linear-gradient(118deg,transparent 0 24px,#ffffff06 25px 26px),linear-gradient(110deg,#191621,#3e304e)}
+.arenaStrip {display:flex;align-items:center;justify-content:space-between;gap:18px;flex-wrap:wrap;border-radius:14px;padding:clamp(18px,3vw,36px);color:#fff;background:repeating-linear-gradient(118deg,transparent 0 24px,#ffffff06 25px 26px),linear-gradient(110deg,#0d0d0d,#373737)}
 .arenaStrip h2 {font:italic 800 clamp(1.55rem,3.4vw,2.6rem)/1.13 Barlow,sans-serif; margin-block:8px;text-transform:uppercase}
-.arenaStrip p {font-size:.86rem;color:#ddd7e5}
+.arenaStrip p {font-size:.86rem;color:#dadada}
 .arenaStrip small {color:#ffcf9c;font-weight:750}
 .tierRail {display:grid;grid-template-columns:repeat(5,1fr);gap:clamp(4px,1.6vw,24px);max-width:100%;align-items:end}
 .tierRail div {display:grid;justify-items:center;gap:4px}
@@ -76,7 +76,7 @@ h1,h2,h3 {text-wrap:balance}
 .myEntry {box-shadow:inset 4px 0 var(--coral)}
 .recordForm {display:flex;gap:3px;flex-wrap:wrap}
 .recordForm span {padding:3px 5px;font-size:.7rem;background:var(--bg);border-radius:5px;font-weight:800}
-.recordForm [data-outcome=W] {background:#daedf5;color:#19475c}
+.recordForm [data-outcome=W] {background:#f4e8d0;color:#593c10}
 .recordForm [data-outcome=L] {background:#ffe3d9;color:#922e25}
 .boardScore {text-align:right}
 @media(max-width:900px) {
@@ -113,3 +113,36 @@ h1,h2,h3 {text-wrap:balance}
 .albumGrid [aria-pressed=true] {color:var(--green);outline:2px solid currentColor}
 .arenaViewer .albumFrame {aspect-ratio:auto;min-height:160px}
 .arenaViewer .albumFrame img {object-fit:contain;max-height:70dvh}
+
+/* High-contrast matchday surfaces */
+:root {--surface:#fff;--radius:9px;--elevation:0 3px 12px #0d0d0d08}
+:root[data-theme=dark] {--surface:#222;--brandAction:#f3f1ed;--onAction:#0d0d0d;--line:#414141}
+.card,.conversation,.story,.arenaStrip,.boardTable,.podiumSlot,.albumFrame {border-radius:9px}
+.hero h1 em,.top .overline,.arenaStrip small {color:var(--champagne)}
+.hero img,.pgTeamCard .pgTeamCover img {filter:saturate(.45) contrast(1.07)}
+.hero .btn:not(.ghost),.dock a[href="/play"] {background:#e64b35;color:#0d0d0d}
+.btn,.scopeTabs button,.attachBtn {border-radius:7px;letter-spacing:.005em}
+.btn {min-height:42px;padding:.65rem 1rem;line-height:1.2}
+.btn:disabled,button[aria-busy=true] {cursor:progress;opacity:.65}
+.btn[aria-busy=true]::after {content:"…";margin-left:.4em}
+.arenaStrip,.podiumSlot.place1 {background:linear-gradient(115deg,#0d0d0d 32%,#272727 75%,#171717);color:white}
+.arenaStrip {border-left:4px solid var(--coral)}
+.boardScore,.boardEntry,.podiumSlot,.profileCover {font-variant-numeric:tabular-nums}
+.pgProfileShell.pgTheme-CLASSIC {--p-banner:repeating-linear-gradient(118deg,transparent 0 32px,#ffffff0c 33px 34px),linear-gradient(118deg,#0d0d0d 20%,#292929 76%,#e64b35 76% 79%,#0d0d0d 79%)}
+.pgCompletionFill {background:var(--coral);transform-origin:left}
+.conversation .bubble.own {background:var(--ink);color:var(--bg)}
+.conversation .bubble.own :is(time,small,.muted) {color:inherit;opacity:.85}
+.react.is-liked {color:var(--green)}
+.react.is-saved {color:var(--blueInk)}
+.albumGrid figure {margin:0;min-width:0;overflow-wrap:anywhere}
+@media(prefers-reduced-motion:no-preference){
+  .btn,.react,.dock a,.albumGrid button {transition:transform 120ms ease,background-color 150ms ease,color 150ms ease}
+  .btn:active,.react:active,.dock a:active,.albumGrid button:active {transform:scale(.96)}
+  .is-liked svg,.is-saved svg,.place[data-rise=true],.pgTierPill .arenaMedal {animation:finishKick 210ms ease-out}
+  .bubble,article.card.compact,.notice,.dock a[aria-current=page] svg,.skeleton {animation:quickEntry 160ms ease-out}
+  .pgCompletionFill {animation:fillTrack 230ms ease-out}
+  @keyframes finishKick {0%{transform:scale(.86)}60%{transform:scale(1.12)}100%{transform:scale(1)}}
+  @keyframes quickEntry {from{opacity:.35;transform:translateY(4px)}}
+  @keyframes fillTrack {from{transform:scaleX(0)}}
+}
+@media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}}

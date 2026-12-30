@@ -45,7 +45,7 @@ export default function Standings(){
   function entry(r:TeamRow){
     const diff=r.previousPosition && r.position?r.previousPosition-r.position:null;
     return <article key={r.teamId} id={"team-"+r.teamId} className={"boardEntry"+(r.mine?" myEntry":"")}>
-      <strong className="place">{r.position?"#"+r.position:"—"}</strong>
+      <strong className="place" data-rise={!!(r.mine && diff && diff>0)}>{r.position?"#"+r.position:"—"}</strong>
       <Link href={"/teams?id="+r.teamId} className="boardIdentity">
         <Crest name={r.teamName} size={38} src={r.logoUrl}/>
         <div><strong>{r.teamName}</strong><small>{r.mine?"Your team · ":""}{r.district}</small></div>

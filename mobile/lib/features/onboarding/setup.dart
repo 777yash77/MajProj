@@ -87,14 +87,14 @@ class _Wizard extends ConsumerState<Wizard> {
                     margin: const EdgeInsets.only(bottom: 14),
                     padding: const EdgeInsets.all(22),
                     decoration: BoxDecoration(
-                        color: const Color(0xff191621),
+                        color: const Color(0xff0d0d0d),
                         borderRadius: BorderRadius.circular(14)),
                     child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         spacing: 12,
                         children: [
                           const Icon(Icons.sports_soccer,
-                              size: 38, color: Color(0xffffab98)),
+                              size: 38, color: Color(0xffff856c)),
                           Text("Welcome to PlayGrid, ${p['firstName']}!",
                               style: const TextStyle(
                                   color: Colors.white,
@@ -337,12 +337,12 @@ class SportTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    final ink = selected ? const Color(0xff191621) : scheme.onSurface;
+    final ink = selected ? const Color(0xff0d0d0d) : scheme.onSurface;
     return Semantics(
         button: true,
         selected: selected,
         child: Material(
-            color: selected ? const Color(0xffffab98) : scheme.surface,
+            color: selected ? const Color(0xffff856c) : scheme.surface,
             shape: RoundedRectangleBorder(
                 borderRadius: BorderRadius.circular(12),
                 side: BorderSide(

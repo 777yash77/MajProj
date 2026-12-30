@@ -1,3 +1,4 @@
+import '../../core/match_icon.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -40,7 +41,7 @@ class _Shell extends ConsumerState<ShellScreen> {
                     context, MaterialPageRoute(builder: (_) => const Desk()))),
           IconButton(
               tooltip: 'Contracts',
-              icon: const Icon(Icons.handshake_outlined),
+              icon: const MatchIcon(MatchSymbol.contract),
               onPressed: () => Navigator.push(context,
                   MaterialPageRoute(builder: (_) => const ContractsScreen()))),
           IconButton(
@@ -63,26 +64,32 @@ class _Shell extends ConsumerState<ShellScreen> {
               })
         ]),
         body: SafeArea(
-            child: switch (index) {
-          0 => const Home(),
-          1 => const Venues(),
-          2 => const Play(),
-          3 => const Messages(),
-          _ => const Profile()
-        }),
+            child: QuickReveal(
+                key: ValueKey(index),
+                child: switch (index) {
+                  0 => const Home(),
+                  1 => const Venues(),
+                  2 => const Play(),
+                  3 => const Messages(),
+                  _ => const Profile()
+                })),
         bottomNavigationBar: NavigationBar(
+            animationDuration: MediaQuery.disableAnimationsOf(context)
+                ? Duration.zero
+                : const Duration(milliseconds: 180),
             selectedIndex: index,
             onDestinationSelected: (i) => setState(() => index = i),
             destinations: const [
               NavigationDestination(
-                  icon: Icon(Icons.home_outlined), label: 'Home'),
+                  icon: MatchIcon(MatchSymbol.home), label: 'Home'),
               NavigationDestination(
-                  icon: Icon(Icons.explore_outlined), label: 'Explore'),
-              NavigationDestination(icon: Icon(Icons.bolt), label: 'Play'),
+                  icon: MatchIcon(MatchSymbol.explore), label: 'Explore'),
               NavigationDestination(
-                  icon: Icon(Icons.chat_bubble_outline), label: 'Messages'),
+                  icon: MatchIcon(MatchSymbol.bolt), label: 'Play'),
               NavigationDestination(
-                  icon: Icon(Icons.person_outline), label: 'Profile')
+                  icon: MatchIcon(MatchSymbol.message), label: 'Messages'),
+              NavigationDestination(
+                  icon: MatchIcon(MatchSymbol.profile), label: 'Profile')
             ]));
   }
 }
@@ -116,7 +123,7 @@ class _Home extends ConsumerState<Home> {
                   child: Container(
                       padding: const EdgeInsets.all(18),
                       decoration: BoxDecoration(
-                          color: Color(0xff191621),
+                          color: Color(0xff0d0d0d),
                           image: DecorationImage(
                               image: ResizeImage(
                                   AssetImage('assets/$sport.webp'),
@@ -135,14 +142,14 @@ class _Home extends ConsumerState<Home> {
                                     fontWeight: FontWeight.w900)),
                             const Text('YOUR GAME.',
                                 style: TextStyle(
-                                    color: Color(0xffffab98),
+                                    color: Color(0xffff856c),
                                     fontStyle: FontStyle.italic,
                                     fontSize: 30,
                                     fontWeight: FontWeight.w900)),
                             FilledButton.icon(
                                 style: FilledButton.styleFrom(
-                                    backgroundColor: const Color(0xffffab98),
-                                    foregroundColor: const Color(0xff191621)),
+                                    backgroundColor: const Color(0xffff856c),
+                                    foregroundColor: const Color(0xff0d0d0d)),
                                 onPressed: () => context.push('/games/$sport'),
                                 icon: const Icon(Icons.bolt),
                                 label: const Text('Play Now'))
@@ -240,8 +247,8 @@ class _Home extends ConsumerState<Home> {
                         border: Border.all(
                             color:
                                 Theme.of(context).brightness == Brightness.dark
-                                    ? const Color(0xff50455f)
-                                    : const Color(0xffe3dad5)),
+                                    ? const Color(0xff484848)
+                                    : const Color(0xffdedbd4)),
                       ),
                       child: Column(
                         spacing: 8,
@@ -433,8 +440,8 @@ class Profile extends ConsumerWidget {
                 style: Theme.of(context).textTheme.bodySmall),
           FilledButton.icon(
             style: FilledButton.styleFrom(
-              backgroundColor: const Color(0xffffab98),
-              foregroundColor: const Color(0xff191621),
+              backgroundColor: const Color(0xffff856c),
+              foregroundColor: const Color(0xff0d0d0d),
             ),
             onPressed: () => Navigator.push(
               context,
@@ -540,14 +547,14 @@ class _SportTabPill extends StatelessWidget {
   Widget build(BuildContext context) {
     final dark = Theme.of(context).brightness == Brightness.dark;
     final bg = selected
-        ? (dark ? const Color(0xffffab98) : const Color(0xff191621))
-        : (dark ? const Color(0xff30283d) : Colors.white);
+        ? (dark ? const Color(0xffff856c) : const Color(0xff0d0d0d))
+        : (dark ? const Color(0xff222222) : Colors.white);
     final fg = selected
-        ? (dark ? const Color(0xff191621) : Colors.white)
+        ? (dark ? const Color(0xff0d0d0d) : Colors.white)
         : Theme.of(context).colorScheme.onSurface;
     final border = selected
         ? bg
-        : (dark ? const Color(0xff50455f) : const Color(0xffe3dad5));
+        : (dark ? const Color(0xff484848) : const Color(0xffdedbd4));
     return Material(
       color: bg,
       shape: StadiumBorder(side: BorderSide(color: border)),

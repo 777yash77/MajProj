@@ -198,7 +198,7 @@ export function Nav() {
               prefetch={false}
               aria-current={active ? "page" : undefined}
             >
-              <Icon name={icon} filled={active} />
+              <Icon name={icon} />
               {title}
             </Link>
           );

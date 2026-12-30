@@ -288,7 +288,7 @@ class PlayGridLogo extends StatelessWidget {
                 fontStyle: FontStyle.italic,
                 letterSpacing: -0.6,
                 height: 1,
-                color: dark ? Colors.white : const Color(0xff191621),
+                color: dark ? Colors.white : const Color(0xff0d0d0d),
               ),
               children: [
                 const TextSpan(text: 'Play'),
@@ -296,8 +296,8 @@ class PlayGridLogo extends StatelessWidget {
                   text: 'Grid',
                   style: TextStyle(
                       color: dark
-                          ? const Color(0xffffab98)
-                          : const Color(0xffa33034)),
+                          ? const Color(0xffff856c)
+                          : const Color(0xffb53220)),
                 ),
               ],
             ),
@@ -324,7 +324,7 @@ class _PlayGridMarkPainter extends CustomPainter {
         ..shader = const LinearGradient(
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
-          colors: [Color(0xff503552), Color(0xff30283d), Color(0xff191621)],
+          colors: [Color(0xff3e3e3e), Color(0xff222222), Color(0xff0d0d0d)],
         ).createShader(const Rect.fromLTWH(0, 0, 64, 64)),
     );
     canvas.drawRRect(
@@ -335,11 +335,11 @@ class _PlayGridMarkPainter extends CustomPainter {
         ..shader = const LinearGradient(
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
-          colors: [Color(0xdbe8ff85), Color(0x883c5d72), Color(0x999ce629)],
+          colors: [Color(0xdbe8ff85), Color(0x88585858), Color(0x999ce629)],
         ).createShader(const Rect.fromLTWH(0, 0, 64, 64)),
     );
     final gridPaint = Paint()
-      ..color = const Color(0x1cffab98)
+      ..color = const Color(0x1cff856c)
       ..strokeWidth = 1.4;
     canvas.drawLine(const Offset(12, 22), const Offset(52, 22), gridPaint);
     canvas.drawLine(const Offset(12, 42), const Offset(52, 42), gridPaint);
@@ -348,7 +348,7 @@ class _PlayGridMarkPainter extends CustomPainter {
     final boltShader = const LinearGradient(
       begin: Alignment.topLeft,
       end: Alignment.bottomRight,
-      colors: [Color(0xfffff2d5), Color(0xffffab98), Color(0xffe64d45)],
+      colors: [Color(0xfffff2d5), Color(0xffff856c), Color(0xffe64b35)],
     ).createShader(const Rect.fromLTWH(10, 14, 44, 38));
     final top = Path()
       ..moveTo(22, 14)
@@ -389,8 +389,8 @@ class TeamCrest extends StatelessWidget {
     const palettes = [
       (Color(0xffd65126), Color(0xff8c260d)),
       (Color(0xff1d8f8a), Color(0xff0d4a49)),
-      (Color(0xff7b6ce0), Color(0xff41348f)),
-      (Color(0xff2583cc), Color(0xff114675)),
+      (Color(0xff7c7c7c), Color(0xff414141)),
+      (Color(0xff757575), Color(0xff3f3f3f)),
       (Color(0xffc74884), Color(0xff701d47)),
     ];
     final sum = name.codeUnits.fold<int>(0, (a, b) => a + b);
@@ -422,7 +422,7 @@ class TeamCrest extends StatelessWidget {
         ),
         boxShadow: const [
           BoxShadow(
-            color: Color(0x2e0a121c),
+            color: Color(0x2e111111),
             blurRadius: 6,
             offset: Offset(0, 2),
           ),
@@ -485,7 +485,7 @@ class StatusPill extends StatelessWidget {
     final dark = Theme.of(context).brightness == Brightness.dark;
     final bg = background ??
         (outlined
-            ? (dark ? const Color(0xff30283d) : Colors.white)
+            ? (dark ? const Color(0xff222222) : Colors.white)
             : (dark ? const Color(0xff173429) : const Color(0xffe8f3ed)));
     final fg = foreground ??
         (outlined
@@ -498,7 +498,7 @@ class StatusPill extends StatelessWidget {
         borderRadius: BorderRadius.circular(999),
         border: outlined
             ? Border.all(
-                color: dark ? const Color(0xff50455f) : const Color(0xffe3dad5))
+                color: dark ? const Color(0xff484848) : const Color(0xffdedbd4))
             : null,
       ),
       child: Text(
@@ -525,8 +525,8 @@ class RoleTag extends StatelessWidget {
     final (label, bg, fg) = switch (upper) {
       'ADMIN' => (
           'ADMIN',
-          dark ? const Color(0xffffab98) : const Color(0xff191621),
-          dark ? const Color(0xff191621) : const Color(0xffffab98),
+          dark ? const Color(0xffff856c) : const Color(0xff0d0d0d),
+          dark ? const Color(0xff0d0d0d) : const Color(0xffff856c),
         ),
       'CO_ADMIN' => (
           'CO-ADMIN',
@@ -540,8 +540,8 @@ class RoleTag extends StatelessWidget {
         ),
       _ => (
           upper == 'GUEST' ? 'GUEST' : 'MEMBER',
-          dark ? const Color(0xff233446) : const Color(0xffe9eef3),
-          dark ? const Color(0xffb5c2d1) : const Color(0xff4a5968),
+          dark ? const Color(0xff323232) : const Color(0xffededed),
+          dark ? const Color(0xffc1c1c1) : const Color(0xff575757),
         ),
     };
     return StatusPill(label, background: bg, foreground: fg);
@@ -574,7 +574,7 @@ class TeamDiscoveryCard extends StatelessWidget {
     final intent = recruiting['intent']?.toString().trim() ?? '';
     final tier = team['tier']?.toString().trim();
     final isOpen = team['recruitmentOpen'] == true;
-    final muted = dark ? const Color(0xff9fb0c2) : const Color(0xff526273);
+    final muted = dark ? const Color(0xffaeaeae) : const Color(0xff606060);
     final green = dark ? const Color(0xff9ce6be) : const Color(0xff1f6542);
     final metaParts = <String>[
       if (showSportAndId && team['publicTeamId'] != null)
@@ -679,7 +679,7 @@ class TeamDiscoveryCard extends StatelessWidget {
               const SizedBox(height: 10),
               Divider(
                 height: 1,
-                color: dark ? const Color(0xff304052) : const Color(0xffe1e7ed),
+                color: dark ? const Color(0xff3e3e3e) : const Color(0xffe6e6e6),
               ),
               const SizedBox(height: 9),
               Row(
@@ -828,7 +828,7 @@ class _ConnectionsSheetState extends ConsumerState<_ConnectionsSheet> {
   @override
   Widget build(BuildContext context) {
     final dark = Theme.of(context).brightness == Brightness.dark;
-    final muted = dark ? const Color(0xff9fb0c2) : const Color(0xff526273);
+    final muted = dark ? const Color(0xffaeaeae) : const Color(0xff606060);
     return SizedBox(
       height: MediaQuery.of(context).size.height * 0.68,
       child: Column(
@@ -905,8 +905,8 @@ class _ConnectionsSheetState extends ConsumerState<_ConnectionsSheet> {
                                   borderRadius: BorderRadius.circular(12),
                                   border: Border.all(
                                     color: dark
-                                        ? const Color(0xff304052)
-                                        : const Color(0xffdce3ea),
+                                        ? const Color(0xff3e3e3e)
+                                        : const Color(0xffe2e2e2),
                                   ),
                                 ),
                                 child: Row(
@@ -956,10 +956,10 @@ class _ConnectionsSheetState extends ConsumerState<_ConnectionsSheet> {
                                                   ? FilledButton.styleFrom(
                                                       backgroundColor:
                                                           const Color(
-                                                              0xffffab98),
+                                                              0xffff856c),
                                                       foregroundColor:
                                                           const Color(
-                                                              0xff191621),
+                                                              0xff0d0d0d),
                                                     )
                                                   : null,
                                               onPressed: busy.contains(key)

@@ -22,9 +22,9 @@ export function PlayGridLogo({
       >
         <defs>
           <linearGradient id={`${uid}-bg`} x1="0%" y1="0%" x2="100%" y2="100%">
-            <stop offset="0%" stopColor="#503552" />
-            <stop offset="55%" stopColor="#30283d" />
-            <stop offset="100%" stopColor="#191621" />
+            <stop offset="0%" stopColor="#3e3e3e" />
+            <stop offset="55%" stopColor="#222222" />
+            <stop offset="100%" stopColor="#0d0d0d" />
           </linearGradient>
           <linearGradient id={`${uid}-rim`} x1="0%" y1="0%" x2="100%" y2="100%">
             <stop offset="0%" stopColor="#ffdbc1" stopOpacity="0.88" />
@@ -33,8 +33,8 @@ export function PlayGridLogo({
           </linearGradient>
           <linearGradient id={`${uid}-volt`} x1="15%" y1="0%" x2="85%" y2="100%">
             <stop offset="0%" stopColor="#fff2d5" />
-            <stop offset="50%" stopColor="#ffab98" />
-            <stop offset="100%" stopColor="#e64d45" />
+            <stop offset="50%" stopColor="#ff856c" />
+            <stop offset="100%" stopColor="#e64b35" />
           </linearGradient>
         </defs>
         <rect
@@ -50,7 +50,7 @@ export function PlayGridLogo({
         {/* Precision pitch-grid hairline texture */}
         <path
           d="M12 22h40M12 42h40M32 12v40"
-          stroke="#ffab98"
+          stroke="#ff856c"
           strokeOpacity="0.11"
           strokeWidth="1.4"
         />

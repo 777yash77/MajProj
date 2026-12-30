@@ -1,3 +1,4 @@
+import '../../core/match_icon.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -19,7 +20,7 @@ class _Room extends ConsumerState<ClubRoom> {
   @override
   Widget build(BuildContext context) {
     final dark = Theme.of(context).brightness == Brightness.dark;
-    final muted = dark ? const Color(0xff9fb0c2) : const Color(0xff526273);
+    final muted = dark ? const Color(0xffaeaeae) : const Color(0xff606060);
     return Scaffold(
       appBar: AppBar(title: const Text('My teams')),
       body: SafeArea(
@@ -212,9 +213,9 @@ class _TeamDetailState extends ConsumerState<TeamDetailScreen> {
     final path = '/teams/${widget.teamId}';
     final user = ref.watch(authProvider).valueOrNull;
     final dark = Theme.of(context).brightness == Brightness.dark;
-    final muted = dark ? const Color(0xff9fb0c2) : const Color(0xff526273);
+    final muted = dark ? const Color(0xffaeaeae) : const Color(0xff606060);
     final green = dark ? const Color(0xff9ce6be) : const Color(0xff1f6542);
-    final border = dark ? const Color(0xff304052) : const Color(0xffdce3ea);
+    final border = dark ? const Color(0xff3e3e3e) : const Color(0xffe2e2e2);
 
     return Scaffold(
       appBar: AppBar(title: const Text('Team profile')),
@@ -283,7 +284,7 @@ class _TeamDetailState extends ConsumerState<TeamDetailScreen> {
                       // Full-bleed FotMob / Strava Clubs inspired Hero Masthead
                       Container(
                         decoration: BoxDecoration(
-                          color: const Color(0xff191621),
+                          color: const Color(0xff0d0d0d),
                           image: DecorationImage(
                             image: ResizeImage(
                               AssetImage('assets/$asset.webp'),
@@ -300,9 +301,9 @@ class _TeamDetailState extends ConsumerState<TeamDetailScreen> {
                               begin: Alignment.topLeft,
                               end: Alignment.bottomRight,
                               colors: [
-                                Color(0xf0191621),
-                                Color(0xcc30283d),
-                                Color(0x88080f19),
+                                Color(0xf00d0d0d),
+                                Color(0xcc222222),
+                                Color(0x880e0e0e),
                               ],
                             ),
                           ),
@@ -381,7 +382,7 @@ class _TeamDetailState extends ConsumerState<TeamDetailScreen> {
                                           Text(
                                             '${t['tagline']}',
                                             style: const TextStyle(
-                                              color: Color(0xffdbe4ee),
+                                              color: Color(0xffe3e3e3),
                                               fontSize: 13,
                                               fontWeight: FontWeight.w600,
                                             ),
@@ -401,7 +402,7 @@ class _TeamDetailState extends ConsumerState<TeamDetailScreen> {
                                   Text(
                                     '${t['publicTeamId']}',
                                     style: const TextStyle(
-                                      color: Color(0xffcbd5e1),
+                                      color: Color(0xffd4d4d4),
                                       fontSize: 12,
                                       fontWeight: FontWeight.w600,
                                     ),
@@ -414,12 +415,12 @@ class _TeamDetailState extends ConsumerState<TeamDetailScreen> {
                                       mainAxisSize: MainAxisSize.min,
                                       children: [
                                         const Icon(Icons.place_outlined,
-                                            size: 14, color: Color(0xffcbd5e1)),
+                                            size: 14, color: Color(0xffd4d4d4)),
                                         const SizedBox(width: 3),
                                         Text(
                                           '${t['homeGround']}',
                                           style: const TextStyle(
-                                            color: Color(0xffcbd5e1),
+                                            color: Color(0xffd4d4d4),
                                             fontSize: 12,
                                           ),
                                         ),
@@ -446,7 +447,7 @@ class _TeamDetailState extends ConsumerState<TeamDetailScreen> {
                                         Text(
                                           'Kit $kitHex',
                                           style: const TextStyle(
-                                            color: Color(0xffcbd5e1),
+                                            color: Color(0xffd4d4d4),
                                             fontSize: 12,
                                           ),
                                         ),
@@ -488,7 +489,7 @@ class _TeamDetailState extends ConsumerState<TeamDetailScreen> {
                                           builder: (_) =>
                                               const ContractsScreen()),
                                     ),
-                                    icon: const Icon(Icons.handshake_outlined,
+                                    icon: const MatchIcon(MatchSymbol.contract,
                                         size: 16),
                                     label: const Text('Open contract'),
                                   ),
@@ -679,7 +680,7 @@ class _TeamDetailState extends ConsumerState<TeamDetailScreen> {
                                 MaterialPageRoute(
                                     builder: (_) => const ContractsScreen()),
                               ),
-                              icon: const Icon(Icons.handshake_outlined,
+                              icon: const MatchIcon(MatchSymbol.contract,
                                   size: 16),
                               label: const Text('Contracts'),
                             ),
@@ -716,7 +717,7 @@ class _TeamDetailState extends ConsumerState<TeamDetailScreen> {
                         padding: const EdgeInsets.all(16),
                         children: [
                           Panel([
-                            const Icon(Icons.event_outlined, size: 28),
+                            const MatchIcon(MatchSymbol.venuebooking, size: 28),
                             const TitleText('No fixtures yet'),
                             Text(
                               'Publish an open contract or challenge a nearby squad to schedule a match.',
