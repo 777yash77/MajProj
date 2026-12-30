@@ -37,7 +37,7 @@ public class StandingsController {
     @GetMapping("/seasons")
     public List<Map<String, Object>> listSeasons() {
         return jdbc.query(
-                "SELECT s.id, s.code, s.name, s.district_id, d.name AS district_name, s.sport_format_id, (SELECT name FROM sports WHERE id=sf.sport_id) AS format_name, s.provisional_min_fixtures, s.championship_min_fixtures FROM seasons s JOIN districts d ON d.id = s.district_id JOIN sport_formats sf ON sf.id = s.sport_format_id WHERE s.active = TRUE",
+                "SELECT s.id, s.code, s.name, s.district_id, d.name AS district_name, s.sport_format_id, (SELECT name FROM sports WHERE id=sf.sport_id) AS format_name, s.provisional_min_fixtures, s.championship_min_fixtures FROM seasons s JOIN districts d ON d.id = s.district_id JOIN sport_formats sf ON sf.id = s.sport_format_id WHERE s.active = TRUE AND sf.team_based ORDER BY s.starts_at DESC,s.id",
                 (rs, i) -> Map.of(
                         "id", SqlUuid.get(rs, "id"),
                         "code", rs.getString("code"),
@@ -51,17 +51,15 @@ public class StandingsController {
     }
 
     @GetMapping
-    public List<Map<String, Object>> getStandings(@RequestParam(required = false) UUID seasonId) {
+    public List<Map<String, Object>> getStandings(@RequestParam(required = false) UUID seasonId, @RequestParam(required=false) UUID teamId) {
         String sql = "SELECT ds.rank_position, ds.season_id, ds.team_id, t.name AS team_name, t.public_team_id, t.elo_rating, " +
                 "ds.verified_assigned_games, ds.wins, ds.draws, ds.losses, ds.adjusted_record_score, ds.opponent_strength_pct, " +
                 "ds.recent_five_score, ds.activity_coverage_score, ds.leaderboard_score, ds.tier, ds.provisional " +
                 "FROM district_standings ds JOIN teams t ON t.id = ds.team_id " +
-                (seasonId != null ? "WHERE ds.season_id = ? " : "") +
-                "ORDER BY ds.provisional ASC, ds.rank_position ASC";
-        if (seasonId != null) {
-            return jdbc.query(sql, this::mapRow, seasonId);
-        }
-        return jdbc.query(sql, this::mapRow);
+                "JOIN seasons s ON s.id=ds.season_id AND s.active WHERE t.status='ACTIVE' AND NOT t.is_synthetic " +
+                "AND ds.verified_assigned_games>0 AND (? IS NULL OR ds.season_id=?) AND (? IS NULL OR ds.team_id=?) " +
+                "ORDER BY s.starts_at DESC,s.id,ds.provisional,ds.rank_position,ds.team_id LIMIT 100";
+        return jdbc.query(sql,this::mapRow,seasonId,seasonId,teamId,teamId);
     }
 
     @GetMapping("/teams/{teamId}/badges")

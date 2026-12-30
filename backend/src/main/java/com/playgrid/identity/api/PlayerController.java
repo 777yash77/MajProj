@@ -158,6 +158,34 @@ public class PlayerController {
         return profile;
     }
 
+    private static final List<String> STYLES = List.of("Fierce Competitor",
+            "Cool and Composed",
+            "Tactical Thinker",
+            "Team Player",
+            "Here for Fun",
+            "Weekend Warrior",
+            "Fitness Enthusiast",
+            "Social Player",
+            "Rising Talent",
+            "All-Rounder",
+            "Competitive Athlete",
+            "Friendly Challenger");
+
+    @PutMapping("/me/profile/styles")
+    @Transactional
+    public List<String> saveStyles(@RequestBody List<String> labels) {
+        UUID actor = CurrentUser.require().userId();
+        if (labels.size()>3 || new java.util.HashSet<>(labels).size()!=labels.size()
+                || labels.stream().anyMatch(s -> s==null || !STYLES.contains(s)))
+            throw ApiException.badRequest("INVALID_STYLES","Choose a primary style and up to two different additional styles.");
+        if (labels.isEmpty()) jdbc.update("DELETE FROM player_styles WHERE user_id=?", actor);
+        else jdbc.update("""
+                INSERT INTO player_styles(user_id,labels) VALUES (?,?) AS incoming
+                ON DUPLICATE KEY UPDATE labels=incoming.labels
+                """,actor,String.join(",",labels));
+        return labels;
+    }
+
     @GetMapping("/players/{userId}/overview")
     public Map<String, Object> overview(@PathVariable UUID userId) {
         UUID viewer = CurrentUser.getOptional().map(p -> p.userId()).orElse(null);
@@ -235,6 +263,9 @@ public class PlayerController {
                 "SELECT EXISTS(SELECT 1 FROM social_follows WHERE user_id=? AND kind='PLAYER' AND target_id=?)",
                 Boolean.class, userId, viewer));
         var out = new java.util.LinkedHashMap<String, Object>();
+        var styles = jdbc.queryForList("SELECT labels FROM player_styles WHERE user_id=?",String.class,userId);
+        out.put("styles",styles.isEmpty()?List.of():List.of(styles.get(0).split(",")));
+        if (isSelf) out.put("styleOptions",STYLES);
         out.put("privateProfile", false);
         out.put("posts", posts);
         out.put("matches", matches);

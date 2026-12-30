@@ -39,7 +39,10 @@ public class RewardService {
     private final AuditService audit;
     private final Clock clock;
 
-    public RewardService(JdbcTemplate jdbc, AuditService audit, Clock clock) {
+    private final boolean demoVouchers;
+
+    public RewardService(JdbcTemplate jdbc, AuditService audit, Clock clock, org.springframework.core.env.Environment environment) {
+        this.demoVouchers = environment.acceptsProfiles(org.springframework.core.env.Profiles.of("(dev | test) & !prod"));
         this.jdbc = jdbc;
         this.audit = audit;
         this.clock = clock;
@@ -307,13 +310,15 @@ public class RewardService {
 
     @Transactional
     public Map<String, Object> redeemVoucher(UUID userId, String catalogCode, String idempotencyKey) {
+        if (!demoVouchers) throw ApiException.notFound("NOT_AVAILABLE", "Test vouchers are unavailable.");
         String normCode = catalogCode == null ? "" : catalogCode.trim().toUpperCase();
         if (normCode.isEmpty()) {
             throw ApiException.badRequest("INVALID_VOUCHER", "Choose a valid voucher reward.");
         }
-        String idem = (idempotencyKey == null || idempotencyKey.isBlank())
-                ? "voucher:" + userId + ":" + normCode + ":" + UUID.randomUUID()
-                : idempotencyKey.trim();
+        if (idempotencyKey == null || idempotencyKey.isBlank() || idempotencyKey.length()>120)
+            throw ApiException.badRequest("VOUCHER_KEY","Supply a retry key of up to 120 characters.");
+        String idem = "test-voucher:" + userId + ":" + UUID.nameUUIDFromBytes(
+                idempotencyKey.trim().getBytes(java.nio.charset.StandardCharsets.UTF_8));
         boolean synthetic = isSyntheticUser(userId);
 
         // Lock wallet row first to serialize concurrent redemptions cleanly.
@@ -323,9 +328,11 @@ public class RewardService {
         var existing = jdbc.queryForList("""
                 SELECT id, voucher_code, catalog_code, title, category, coins_spent, value_paise,
                        status, created_at, expires_at, used_at
-                FROM user_reward_vouchers WHERE idempotency_key = ?
-                """, idem);
+                FROM user_reward_vouchers WHERE user_id=? AND idempotency_key IN (?,?)
+                """, userId, idem, idempotencyKey.trim());
         if (!existing.isEmpty()) {
+            if (!normCode.equals(existing.get(0).get("catalog_code")))
+                throw ApiException.conflict("VOUCHER_KEY_REUSED","Start a new redemption for another item.");
             return Map.of(
                     "voucher", mapVoucherRow(existing.get(0), clock.instant()),
                     "coinBalance", ((Number) wallet.get("coin_balance")).longValue(),
@@ -395,6 +402,7 @@ public class RewardService {
 
     @Transactional
     public Map<String, Object> markVoucherUsed(UUID userId, UUID voucherId) {
+        if (!demoVouchers) throw ApiException.notFound("NOT_AVAILABLE", "Test vouchers are unavailable.");
         var rows = jdbc.queryForList("""
                 SELECT id, user_id, voucher_code, catalog_code, title, category, coins_spent, value_paise,
                        status, created_at, expires_at, used_at
@@ -670,7 +678,7 @@ public class RewardService {
 
         var reminder = jdbc.queryForMap("SELECT completed_once, reminders_sent, dismissed, disabled, timezone, quiet_start_hour, quiet_end_hour FROM profile_reminder_state WHERE user_id=?", userId);
         Instant now = clock.instant();
-        var voucherCatalog = jdbc.query("""
+        var voucherCatalog = !demoVouchers ? List.of() : jdbc.query("""
                 SELECT code, category, title, description, coin_cost, value_paise, valid_days
                 FROM reward_voucher_catalog WHERE active=TRUE ORDER BY coin_cost, code
                 """, (r, i) -> Map.<String, Object>of(
@@ -682,7 +690,7 @@ public class RewardService {
                         "valuePaise", r.getLong("value_paise"),
                         "validDays", r.getInt("valid_days"),
                         "testMode", true));
-        var vouchers = jdbc.queryForList("""
+        var vouchers = !demoVouchers ? List.of() : jdbc.queryForList("""
                 SELECT id, voucher_code, catalog_code, title, category, coins_spent, value_paise,
                        status, created_at, expires_at, used_at
                 FROM user_reward_vouchers WHERE user_id=? ORDER BY FIELD(status,'ACTIVE','USED','EXPIRED'), created_at DESC LIMIT 40
@@ -694,7 +702,7 @@ public class RewardService {
                 Map.entry("level", level),
                 Map.entry("nextLevelXp", nextLevelXp(level)),
                 Map.entry("isSynthetic", synthetic),
-                Map.entry("notice", "PlayGrid Coins convert to test-mode direct-venue vouchers (100 coins = ₹10 off). No funds are held or debited, and coins never affect Elo or standings."),
+                Map.entry("notice", "Coins have no monetary value. Test vouchers do not change booking prices or standings."),
                 Map.entry("completion", comp),
                 Map.entry("catalog", catalog),
                 Map.entry("cosmetics", cosmetics),

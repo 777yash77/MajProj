@@ -65,6 +65,21 @@ class RewardsAndRemindersIntegrationTest {
     }
 
     @Test
+    void demoVoucherRetriesAreScopedToOwnerAndProduct() {
+        UUID a=createUser("va",false), b=createUser("vb",false);
+        for(UUID user:java.util.List.of(a,b)){
+            fillCompleteProfile(user);
+            rewards.evaluateProfileCompletion(user,true);
+            String key="same-client-key";
+            var first=rewards.redeemVoucher(user,"TURF_10",key);
+            assertEquals(true,rewards.redeemVoucher(user,"TURF_10",key).get("duplicate"));
+            assertEquals(100L,((Number)first.get("coinBalance")).longValue());
+            assertThrows(ApiException.class,()->rewards.redeemVoucher(user,"TURF_25",key));
+            assertEquals(1,jdbc.queryForObject("SELECT COUNT(*) FROM user_reward_vouchers WHERE user_id=?",Integer.class,user));
+        }
+    }
+
+    @Test
     void concurrentProfileEvaluationsRequireStoredPhotosAndGrantBioOnce() throws Exception {
         UUID user = createUser("race",false);
         jdbc.update("UPDATE player_profiles SET avatar_url='/unverified', cover_url='/unverified', bio='too short' WHERE user_id=?",user);

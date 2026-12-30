@@ -75,6 +75,91 @@ class ReleaseCertificationIntegrationTest {
     @Autowired private ResourceRepository resourceRepo;
     @Autowired private JdbcTemplate jdbc;
 
+    @Autowired private com.playgrid.ranking.api.LeaderboardController leaderboard;
+    @Autowired private com.playgrid.identity.api.PlayerController styleApi;
+
+    @Test
+    @org.springframework.transaction.annotation.Transactional
+    void boardRanksBeforeSearchAndPinsMembershipOutsideFirstHundred() {
+        UUID district = districtRepo.findAll().get(0).getId();
+        UUID fmt = formatRepo.findByCode("FOOTBALL_5V5").orElseThrow().getId();
+        UUID actor = authService.register(UUID.randomUUID()+"@cert.local","StrongPass#1","Arena Captain",
+                true,district,false,"WEB").principal().userId();
+        UUID mine=teamService.createTeam(actor,"Arena Underdogs",fmt,district,null,"").getId();
+        UUID season=UUID.randomUUID();
+        jdbc.update("""
+                INSERT INTO seasons(id,code,name,district_id,sport_format_id,starts_at,ends_at)
+                VALUES (?,?,'Arena test',?,?,UTC_TIMESTAMP(),UTC_TIMESTAMP()+INTERVAL 30 DAY)
+                """,season,season.toString(),district,fmt);
+        for(int i=1;i<=106;i++){
+            UUID team=i==105?mine:UUID.randomUUID();
+            if(i!=105) jdbc.update("""
+                    INSERT INTO teams(id,public_team_id,name,sport_format_id,district_id,captain_user_id)
+                    VALUES (?,?,?,?,?,?)
+                    """,team,"QA-"+team.toString().substring(0,15),"Rival "+i,fmt,district,actor);
+            jdbc.update("""
+                    INSERT INTO district_standings(season_id,team_id,verified_assigned_games,wins,losses,
+                        leaderboard_score,tier,provisional,rank_position)
+                    VALUES (?,?,6,4,2,?,'GOLD',?,?)
+                    """,season,team,69-i/10.0,i==106,i);
+        }
+        runAs(actor,Set.of("PLAYER"),()->{
+            var first=leaderboard.board(season,"DISTRICT","","",0,100);
+            assertEquals(106,first.total());
+            assertEquals(100,first.rows().size());
+            assertEquals(1,first.outside().size());
+            assertEquals(105,first.outside().get(0).position());
+            for (int i=0;i<100;i++) assertEquals(i+1,first.rows().get(i).position());
+            var next=leaderboard.board(season,"DISTRICT","","",100,100);
+            assertEquals(0,next.outside().size());
+            assertNull(next.rows().get(5).position());
+            assertEquals(105,leaderboard.board(season,"STATE","GOLD","Underdogs",0,100).rows().get(0).position());
+            assertEquals(105,leaderboard.board(season,"NATIONAL","","Underdogs",0,100).rows().get(0).position());
+            assertThrows(ApiException.class,()->leaderboard.board(season,"DISTRICT","","",0,101));
+            var labels=List.of("Team Player","Here for Fun");
+            styleApi.saveStyles(labels);
+            assertEquals(labels,styleApi.overview(actor).get("styles"));
+            assertThrows(ApiException.class,()->styleApi.saveStyles(List.of("GOLD")));
+            styleApi.saveStyles(List.of());
+            assertEquals(List.of(),styleApi.overview(actor).get("styles"));
+        });
+    }
+
+    @Autowired private com.playgrid.social.api.TeamAlbumController albums;
+
+    @Test
+    @org.springframework.transaction.annotation.Transactional
+    void galleryGatesPrivateOriginalsAndThumbnailsAndDeduplicatesRetries() throws Exception {
+        UUID district=districtRepo.findAll().get(0).getId();
+        UUID fmt=formatRepo.findByCode("FOOTBALL_5V5").orElseThrow().getId();
+        UUID owner=authService.register(UUID.randomUUID()+"@cert.local","StrongPass#1","Album Captain",true,district,false,"WEB").principal().userId();
+        UUID out=authService.register(UUID.randomUUID()+"@cert.local","StrongPass#1","Album Visitor",true,district,false,"WEB").principal().userId();
+        UUID team=teamService.createTeam(owner,"Gallery QA",fmt,district,null,"").getId();
+        UUID photo=UUID.randomUUID();
+        var bytes=new java.io.ByteArrayOutputStream();
+        javax.imageio.ImageIO.write(new java.awt.image.BufferedImage(512,320,1),"jpeg",bytes);
+        var request=new com.playgrid.social.api.TeamAlbumController.Upload(photo,"Training","Passing drill",true,
+                java.util.Base64.getEncoder().encodeToString(bytes.toByteArray()));
+        runAs(owner,Set.of("PLAYER"),()->{
+            assertEquals(photo,albums.upload(team,request));
+            assertEquals(photo,albums.upload(team,request));
+            albums.feature(team,photo,new com.playgrid.social.api.TeamAlbumController.Update(true,true));
+            assertTrue(albums.list(team,0).get(0).cover());
+            assertEquals(1,albums.list(team,0).size());
+            assertTrue(albums.image(team,photo,true).getBody().length<albums.image(team,photo,false).getBody().length);
+            assertThrows(ApiException.class,()->albums.upload(team,new com.playgrid.social.api.TeamAlbumController.Upload(
+                    UUID.randomUUID(),"Test","Invalid",false,"invalid")));
+        });
+        runAs(out,Set.of("PLAYER"),()->{
+            assertTrue(albums.list(team,0).isEmpty());
+            assertThrows(ApiException.class,()->albums.image(team,photo,false));
+            assertThrows(ApiException.class,()->albums.image(team,photo,true));
+            assertThrows(ApiException.class,()->albums.upload(team,request));
+            assertThrows(ApiException.class,()->albums.delete(team,photo));
+        });
+        runAs(owner,Set.of("PLAYER"),()->albums.delete(team,photo));
+    }
+
     private void runAs(UUID uid, Set<String> roles, Runnable r) {
         var auths = roles.stream().map(x -> new SimpleGrantedAuthority("ROLE_" + x)).toList();
         var principal = new AuthPrincipal(uid, uid + "@cert.local", "PG-P-CERT", "Cert User", roles);
