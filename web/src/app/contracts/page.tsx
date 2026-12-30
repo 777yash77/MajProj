@@ -88,8 +88,10 @@ type ContractDetail = {
   }[];
   fixtures: {
     id: string;
+    fixtureId?: string;
     sequenceNo: number;
     scheduledStartAt: string;
+    scheduledEndAt: string;
     venueName: string;
     costPaise: number;
     status: string;
@@ -531,7 +533,14 @@ function ContractDetailView({
                 <Status value={c.status} />
               </div>
             </div>
-            <p className="formatBanner">{d.disclaimer}</p>
+            <div className="contractAction">
+              <strong>{c.status==="AWAITING_ACCEPTANCE" ? alreadyAccepted ? "Waiting for the other side" : d.mySide==="VIEWER" ? "Opponent selected" : "Review and accept the current terms" :
+                c.status==="AWAITING_VENUE_CONFIRMATION" ? "Attach a booking for both sides to review" :
+                c.status==="CONFIRMED" ? "Select your lineup in Match Centre" : c.actionLabel}</strong>
+              {c.expiresAt && ["DRAFT","OPEN","NEGOTIATING","AWAITING_ACCEPTANCE","AWAITING_VENUE_CONFIRMATION"].includes(c.status) &&
+                <small>Offer closes {formatIst(c.expiresAt)}</small>}
+              <small>{d.disclaimer}</small>
+            </div>
             <div className="metrics">
               <div>
                 <small>Matches</small>
@@ -559,7 +568,15 @@ function ContractDetailView({
             <div className="split">
               <div className="flow">
                 <h3>Terms &amp; Policies</h3>
-                <p>{c.summary || c.rulesText || "Standard fair-play agreement."}</p>
+                <strong>{c.organizerTeamName || c.organizerName} · {c.opponentTeamName || c.opponentName || "Seeking opponent"}</strong>
+                <small>{c.durationMin} min · {c.substitutesPerSide} substitutes per side · {label(c.intent)}</small>
+                {c.summary && <p>{c.summary}</p>}
+                {c.rulesText && <p>{c.rulesText}</p>}
+                {c.scoringFormat && <small>Scoring · {c.scoringFormat}</small>}
+                {c.equipmentNotes && <small>Equipment · {c.equipmentNotes}</small>}
+                {c.paymentDeadlineNote && <small>Payment due · {c.paymentDeadlineNote}</small>}
+                {c.noShowPolicyEnabled && c.noShowPenaltyNote && <small>No-show terms · {c.noShowPenaltyNote}</small>}
+                {!c.venueConfirmed && <small>{[c.startDate,c.endDate,c.preferredTimeLabel,c.recurrenceRule,c.areaLabel,c.districtName].filter(Boolean).join(" · ")}</small>}
                 <small><strong>Cancellation:</strong> {c.cancellationPolicy}</small>
                 <small><strong>Rescheduling:</strong> {c.reschedulingPolicy}</small>
                 <small><strong>Replacements:</strong> {c.replacementPolicy}</small>
@@ -578,7 +595,9 @@ function ContractDetailView({
                     </div>
                     <div className="row">
                       <Status value={fx.status} />
-                      {d.canEdit && fx.status !== "CANCELLED" && fx.status !== "COMPLETED" && (
+                      {fx.scheduledStartAt && <small>{formatIst(fx.scheduledStartAt)}{fx.scheduledEndAt && ' – ' + formatIst(fx.scheduledEndAt)}</small>}
+                      {d.canEdit && fx.fixtureId && <Link className="btn lime" href={"/matches?id="+fx.fixtureId}>Match Centre →</Link>}
+                      {d.canEdit && !fx.fixtureId && fx.status !== "CANCELLED" && fx.status !== "COMPLETED" && (
                         <button
                           className="inline"
                           disabled={a.busy}
@@ -602,7 +621,7 @@ function ContractDetailView({
               </div>
               <div className="flow">
                 <Feedback state={a} />
-                {d.mySide !== "VIEWER" && c.opponentUserId && !alreadyAccepted && !["CANCELLED", "COMPLETED"].includes(c.status) && (
+                {d.mySide !== "VIEWER" && c.status==="AWAITING_ACCEPTANCE" && !alreadyAccepted && (
                   <button
                     className="btn lime"
                     disabled={a.busy}
@@ -618,7 +637,7 @@ function ContractDetailView({
                     Accept v{c.currentVersion} terms
                   </button>
                 )}
-                {d.canEdit && !["CANCELLED", "COMPLETED"].includes(c.status) && (
+                {d.canEdit && ["OPEN","NEGOTIATING","AWAITING_ACCEPTANCE","AWAITING_VENUE_CONFIRMATION"].includes(c.status) && (
                   <details className="inset">
                     <summary>Propose revision (invalidates prior acceptance)</summary>
                     <form
@@ -654,7 +673,7 @@ function ContractDetailView({
                     </form>
                   </details>
                 )}
-                {d.canEdit && !c.venueConfirmed && (
+                {d.canEdit && ["OPEN","NEGOTIATING","AWAITING_ACCEPTANCE","AWAITING_VENUE_CONFIRMATION"].includes(c.status) && (
                   <form
                     className="inset flow"
                     onSubmit={(e) => {
@@ -665,11 +684,11 @@ function ContractDetailView({
                         await send(`/contracts/${id}/confirm-venue`, { bookingId: v.bookingId });
                         detail.reload();
                         onChanged();
-                        return "Venue booking confirmed on contract.";
+                        return "Booking linked. Both teams must accept the new version.";
                       });
                     }}
                   >
-                    <strong>Attach confirmed booking</strong>
+                    <strong>{c.venueConfirmed ? "Change booking" : "Attach confirmed booking"}</strong><small>Both teams will need to accept the new slot.</small>
                     <select name="bookingId" defaultValue="">
                       <option value="">Choose confirmed booking…</option>
                       {bookings.data?.filter((b) => b.bookingStatus === "CONFIRMED").map((b) => (
@@ -736,6 +755,7 @@ function ContractDetailView({
                           Reliability {app.reliabilityScore}%
                           {app.counterSharePaise >= 0 ? ` · Counter: ${formatInr(app.counterSharePaise)}` : ""}
                         </small>
+                        {app.counterScheduleNote && <p>Proposed schedule · {app.counterScheduleNote}</p>}
                         <p>{app.message}</p>
                         {d.mySide === "ORGANIZER" && ["PENDING", "NEGOTIATING"].includes(app.status) && (
                           <div className="row">

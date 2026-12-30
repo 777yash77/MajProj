@@ -40,6 +40,9 @@ public class PlayerProfile {
     @Column(name = "pinned_post_id") private UUID pinnedPostId;
     @Column(name = "privacy_reviewed_at") private Instant privacyReviewedAt;
     @Column(name = "is_synthetic", nullable = false) private boolean synthetic;
+    @Column(name = "is_beta_bot", nullable = false) private boolean betaBot;
+    @Column(name = "seed_batch_id", length = 64) private String seedBatchId;
+    @Column(name = "account_origin", nullable = false, length = 32) private String accountOrigin;
     @Column(name = "updated_at", nullable = false) private Instant updatedAt;
     @Version private long version;
 
@@ -61,6 +64,8 @@ public class PlayerProfile {
         this.accentPreset = "PITCH_GREEN";
         this.profileLayout = "BALANCED";
         this.synthetic = false;
+        this.betaBot = false;
+        this.accountOrigin = "USER_REGISTERED";
         this.updatedAt = now;
     }
 
@@ -91,6 +96,10 @@ public class PlayerProfile {
     public String getProfileLayout() { return profileLayout; }
     public UUID getFeaturedTeamId() { return featuredTeamId; }
     public UUID getPinnedPostId() { return pinnedPostId; }
+    public boolean isSynthetic() { return synthetic; }
+    public boolean isBetaBot() { return betaBot; }
+    public String getSeedBatchId() { return seedBatchId; }
+    public String getAccountOrigin() { return accountOrigin; }
     public Instant getUpdatedAt() { return updatedAt; }
 
     public void updateCustomization(String theme, String accent, String layout,

@@ -59,11 +59,17 @@ public class SocialController {
                        AND r.reporter_user_id=viewer.uid AND r.status='OPEN')
             """;
 
+    public List<Map<String,Object>> feed(String audience, UUID districtId, UUID teamId, String sport,
+            String q, UUID before, UUID author, UUID postId) {
+        return feed(audience, districtId, teamId, sport, q, before, author, postId, true);
+    }
+
     @GetMapping
     public List<Map<String,Object>> feed(@RequestParam(defaultValue="DISTRICT") String audience,
             @RequestParam(required=false) UUID districtId, @RequestParam(required=false) UUID teamId,
             @RequestParam(required=false) String sport, @RequestParam(defaultValue="") String q,
-            @RequestParam(required=false) UUID before, @RequestParam(required=false) UUID author, @RequestParam(required=false) UUID postId) {
+            @RequestParam(required=false) UUID before, @RequestParam(required=false) UUID author,
+            @RequestParam(required=false) UUID postId, @RequestParam(defaultValue="true") boolean includeBots) {
         String mode = audience.toUpperCase(java.util.Locale.ROOT);
         UUID me = CurrentUser.getOptional().map(u -> u.userId()).orElse(null);
         if ("TEAM".equals(mode) && (teamId==null || me==null || !teamService.isPermanentActiveMember(teamId,me)))
@@ -108,6 +114,7 @@ public class SocialController {
         }
         if (sport!=null && !sport.isBlank()) { inner.append(" AND p.sport_code=?"); innerArgs.add(sport); }
         if (!q.isBlank()) { inner.append(" AND p.body LIKE ?"); innerArgs.add("%"+q.trim()+"%"); }
+        if (!includeBots) { inner.append(" AND p.is_synthetic=FALSE AND NOT EXISTS (SELECT 1 FROM player_profiles bp WHERE bp.user_id=p.author_user_id AND bp.is_beta_bot=TRUE)"); }
         if (author!=null) { inner.append(" AND COALESCE(p.team_id,p.club_id,p.author_user_id)=?"); innerArgs.add(author); }
         if (before!=null) {
             inner.append(" AND (p.created_at,p.id)<(SELECT created_at,id FROM posts WHERE id=?)");
@@ -117,6 +124,7 @@ public class SocialController {
         var query = new StringBuilder("""
                 SELECT p.id,p.author_user_id,COALESCE(t.name,c.name,u.display_name) display_name,p.audience,
                   p.post_type,p.sport_code,p.body,p.created_at,f.description photo_description,
+                  COALESCE(apf.is_beta_bot, FALSE) AS author_is_bot,
                   COALESCE(p.team_id,p.club_id,p.author_user_id) identity_id,
                   CASE WHEN p.team_id IS NOT NULL THEN 'TEAM' WHEN p.club_id IS NOT NULL THEN 'CLUB' ELSE 'PLAYER' END kind,
                   (SELECT COUNT(*) FROM post_reactions r WHERE r.post_id=p.id) likes,
@@ -131,6 +139,7 @@ public class SocialController {
                  ORDER BY p.created_at DESC,p.id DESC LIMIT 20) p
                 CROSS JOIN (SELECT CAST(? AS CHAR(36) CHARACTER SET ascii) COLLATE ascii_bin uid) viewer
                 JOIN users u ON u.id=p.author_user_id
+                LEFT JOIN player_profiles apf ON apf.user_id=p.author_user_id
                 LEFT JOIN teams t ON t.id=p.team_id LEFT JOIN clubs c ON c.id=p.club_id
                 LEFT JOIN player_preferences pp ON pp.user_id=viewer.uid
                 LEFT JOIN player_profiles pf ON pf.user_id=viewer.uid
@@ -159,6 +168,7 @@ public class SocialController {
         p.put("authorUserId",SqlUuid.get(r,"identity_id"));
         p.put("authorKind",r.getString("kind"));
         p.put("authorName",r.getString("display_name"));
+        p.put("isBetaBot",r.getBoolean("author_is_bot"));
         p.put("audience",r.getString("audience"));
         p.put("sportCode",java.util.Objects.toString(r.getString("sport_code"),""));
         p.put("body",r.getString("body"));
@@ -266,8 +276,9 @@ public class SocialController {
     public List<Map<String, Object>> comments(@PathVariable UUID postId) {
         requireAudience(postId);
         return jdbc.query(
-                "SELECT c.id, c.parent_id, c.author_user_id, u.display_name, c.body, c.created_at FROM post_comments c JOIN users u ON u.id = c.author_user_id WHERE c.post_id = ? AND c.deleted_at IS NULL AND NOT EXISTS (SELECT 1 FROM user_blocks b WHERE (b.blocker_id=? AND b.blocked_id=c.author_user_id) OR (b.blocked_id=? AND b.blocker_id=c.author_user_id)) ORDER BY c.created_at DESC LIMIT 100",
+                "SELECT c.id, c.parent_id, c.author_user_id, u.display_name, COALESCE(cp.is_beta_bot, FALSE) AS is_beta_bot, c.body, c.created_at FROM post_comments c JOIN users u ON u.id = c.author_user_id LEFT JOIN player_profiles cp ON cp.user_id=c.author_user_id WHERE c.post_id = ? AND c.deleted_at IS NULL AND NOT EXISTS (SELECT 1 FROM user_blocks b WHERE (b.blocker_id=? AND b.blocked_id=c.author_user_id) OR (b.blocked_id=? AND b.blocker_id=c.author_user_id)) ORDER BY c.created_at DESC LIMIT 100",
                 (rs, i) -> Map.of("id", SqlUuid.get(rs, "id"), "parentId",java.util.Objects.toString(rs.getString("parent_id"),""),"authorName", rs.getString("display_name"),
+                        "isBetaBot", rs.getBoolean("is_beta_bot"),
                         "body", rs.getString("body"), "createdAt", rs.getTimestamp("created_at").toInstant().toString()),
                 postId,CurrentUser.require().userId(),CurrentUser.require().userId()
         );

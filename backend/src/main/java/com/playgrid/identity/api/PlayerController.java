@@ -62,12 +62,19 @@ public class PlayerController {
         this.clock = clock;
     }
 
+    public PageResponse<PublicPlayerDto> search(
+            UUID districtId, boolean recruitmentOnly, Boolean lookingForTeam, Boolean availableAsGuest,
+            String sport, String experienceBand, String q, int page, int size) {
+        return search(districtId, recruitmentOnly, lookingForTeam, availableAsGuest, true, sport, experienceBand, q, page, size);
+    }
+
     @GetMapping("/players")
     public PageResponse<PublicPlayerDto> search(
             @RequestParam(required = false) UUID districtId,
             @RequestParam(defaultValue = "false") boolean recruitmentOnly,
             @RequestParam(required = false) Boolean lookingForTeam,
             @RequestParam(required = false) Boolean availableAsGuest,
+            @RequestParam(defaultValue = "true") boolean includeBots,
             @RequestParam(required = false) String sport,
             @RequestParam(required = false) String experienceBand,
             @RequestParam(required = false) String q,
@@ -78,10 +85,19 @@ public class PlayerController {
         int offset = Math.max(0, page);
         StringBuilder where = new StringBuilder(" FROM player_profiles p JOIN users u ON u.id=p.user_id WHERE p.profile_visibility <> 'PRIVATE'");
         java.util.List<Object> params = new java.util.ArrayList<>();
+        UUID viewer = CurrentUser.getOptional().map(p -> p.userId()).orElse(null);
+        if (viewer == null) {
+            where.append(" AND p.profile_visibility='PUBLIC'");
+        } else {
+            where.append(" AND NOT EXISTS (SELECT 1 FROM user_blocks b WHERE (b.blocker_id=? AND b.blocked_id=p.user_id) OR (b.blocked_id=? AND b.blocker_id=p.user_id))");
+            params.add(viewer);
+            params.add(viewer);
+        }
         if (districtId != null) { where.append(" AND p.district_id=?"); params.add(districtId); }
         if (recruitmentOnly) { where.append(" AND p.recruitment_open=TRUE"); }
         if (Boolean.TRUE.equals(lookingForTeam)) { where.append(" AND p.looking_for_team=TRUE"); }
         if (Boolean.TRUE.equals(availableAsGuest)) { where.append(" AND p.available_as_guest=TRUE"); }
+        if (!includeBots) { where.append(" AND p.is_beta_bot=FALSE"); }
         if (sport != null && !sport.isBlank()) { where.append(" AND UPPER(p.sports_csv) LIKE ?"); params.add("%" + sport.trim().toUpperCase() + "%"); }
         if (experienceBand != null && !experienceBand.isBlank()) { where.append(" AND p.experience_band=?"); params.add(experienceBand.trim().toUpperCase()); }
         if (q != null && !q.isBlank()) {
@@ -98,7 +114,7 @@ public class PlayerController {
                        p.temp_availability, p.jersey_number, p.preferred_hand_foot, p.recruitment_open,
                        p.looking_for_team, p.available_as_guest, p.profile_visibility, p.allow_direct_chat,
                        p.show_stats_public, p.search_opt_in_area, p.profile_theme, p.accent_preset, p.profile_layout,
-                       p.featured_team_id, p.pinned_post_id,
+                       p.featured_team_id, p.pinned_post_id, p.is_beta_bot, p.account_origin,
                        s.appearances, s.guest_appearances, s.wins, s.draws, s.losses, s.win_rate_pct
                 """ + where.toString().replace("FROM player_profiles p JOIN users u ON u.id=p.user_id",
                 "FROM player_profiles p JOIN users u ON u.id=p.user_id LEFT JOIN verified_player_stats s ON s.user_id=u.id")
@@ -123,36 +139,68 @@ public class PlayerController {
                             showStats, r.getString("search_opt_in_area"),
                             r.getString("profile_theme"), r.getString("accent_preset"), r.getString("profile_layout"),
                             com.playgrid.shared.db.SqlUuid.get(r, "featured_team_id"),
-                            com.playgrid.shared.db.SqlUuid.get(r, "pinned_post_id"), stats, List.of());
+                            com.playgrid.shared.db.SqlUuid.get(r, "pinned_post_id"),
+                            r.getBoolean("is_beta_bot"), r.getString("account_origin"), stats, List.of());
                 }, params.toArray());
         long tot = total == null ? 0L : total;
         return new PageResponse<>(items, offset, limit, tot, (int) ((tot + limit - 1) / limit));
     }
 
+    private PlayerProfile visibleProfile(UUID userId) {
+        UUID viewer = CurrentUser.getOptional().map(p -> p.userId()).orElse(null);
+        PlayerProfile profile = profileRepo.findById(userId)
+                .orElseThrow(() -> ApiException.notFound("PLAYER_NOT_FOUND", "Player profile unavailable"));
+        if (!userId.equals(viewer) && ("PRIVATE".equals(profile.getProfileVisibility())
+                || (viewer == null && !"PUBLIC".equals(profile.getProfileVisibility()))
+                || (viewer != null && blockRepo.existsBlockBetween(viewer, userId)))) {
+            throw ApiException.notFound("PLAYER_NOT_FOUND", "Player profile unavailable");
+        }
+        return profile;
+    }
+
     @GetMapping("/players/{userId}/overview")
     public Map<String, Object> overview(@PathVariable UUID userId) {
         UUID viewer = CurrentUser.getOptional().map(p -> p.userId()).orElse(null);
-        PlayerProfile profile = profileRepo.findById(userId)
-                .orElseThrow(() -> ApiException.notFound("PLAYER_NOT_FOUND", "Player profile not found"));
+        PlayerProfile profile = visibleProfile(userId);
         boolean isSelf = userId.equals(viewer);
-        if ("PRIVATE".equals(profile.getProfileVisibility()) && !isSelf) {
-            return Map.of("privateProfile", true, "posts", List.of(), "matches", List.of(), "followers", 0, "following", false);
-        }
+
         var posts = jdbc.query("""
-                SELECT id, body, sport_code, audience, post_type, created_at FROM posts
-                WHERE author_user_id=? AND deleted_at IS NULL AND audience IN ('DISTRICT','STATE','NATIONAL')
-                ORDER BY created_at DESC LIMIT 12
+                SELECT p.id, p.body, p.sport_code, p.audience, p.post_type, p.created_at, photo.description FROM posts p
+                LEFT JOIN public_sport_photos photo ON photo.post_id=p.id
+                WHERE author_user_id=? AND team_id IS NULL AND club_id IS NULL AND deleted_at IS NULL AND audience IN ('DISTRICT','STATE','NATIONAL')
+                  AND NOT EXISTS (SELECT 1 FROM content_reports r WHERE r.target_type='POST' AND r.target_id=p.id
+                        AND r.reporter_user_id=? AND r.status='OPEN')
+                ORDER BY (p.id=?) DESC, p.created_at DESC, p.id DESC LIMIT 12
                 """, (r, i) -> Map.<String, Object>of(
                     "id", com.playgrid.shared.db.SqlUuid.get(r, "id"),
                     "body", r.getString("body"),
+                    "photoDescription", java.util.Objects.toString(r.getString("description"), ""),
                     "sportCode", java.util.Objects.toString(r.getString("sport_code"), ""),
                     "postType", r.getString("post_type"),
-                    "createdAt", r.getTimestamp("created_at").toInstant().toString()), userId);
-        var matches = jdbc.query("""
+                    "createdAt", r.getTimestamp("created_at").toInstant().toString()), userId, viewer, profile.getPinnedPostId());
+        boolean statsVisible = isSelf || profile.isShowStatsPublic();
+        var memberships = !isSelf ? List.of() : jdbc.queryForList("""
+                SELECT t.name AS teamName,c.name AS clubName,m.status,m.role,m.joined_at AS joinedAt,m.left_at AS leftAt
+                FROM team_memberships m JOIN teams t ON t.id=m.team_id LEFT JOIN clubs c ON c.id=t.club_id
+                WHERE m.user_id=? AND m.is_permanent ORDER BY m.joined_at DESC LIMIT 30
+                """,userId);
+        var sports = !statsVisible ? List.of() : jdbc.queryForList("""
+                SELECT s.name, COUNT(*) AS appearances FROM fixture_participants fp
+                JOIN fixtures f ON f.id=fp.fixture_id JOIN sport_formats sf ON sf.id=f.sport_format_id
+                JOIN sports s ON s.id=sf.sport_id
+                WHERE fp.user_id=? AND f.status='VERIFIED' AND fp.source='MUTUAL' AND NOT f.is_synthetic
+                GROUP BY s.id,s.name ORDER BY appearances DESC,s.name
+                """,userId);
+        var achievements = !statsVisible ? List.of() : jdbc.queryForList("""
+                SELECT rc.code, rc.title, q.claimed_at AS claimedAt FROM user_reward_claims q
+                JOIN reward_catalog rc ON rc.code=q.reward_code
+                WHERE q.user_id=? AND rc.category='PARTICIPATION' ORDER BY q.claimed_at DESC
+                """,userId);
+        var matches = !statsVisible ? List.of() : jdbc.query("""
                 SELECT f.id, f.fixture_ref, ht.name AS home_name, at.name AS away_name, f.home_score, f.away_score, f.status, f.start_at
-                FROM fixture_attendance fa JOIN fixtures f ON f.id=fa.fixture_id
+                FROM fixture_participants fa JOIN fixtures f ON f.id=fa.fixture_id
                 JOIN teams ht ON ht.id=f.home_team_id JOIN teams at ON at.id=f.away_team_id
-                WHERE fa.user_id=? ORDER BY f.start_at DESC LIMIT 12
+                WHERE fa.user_id=? AND f.status='VERIFIED' AND fa.source='MUTUAL' ORDER BY f.start_at DESC LIMIT 12
                 """, (r, i) -> Map.<String, Object>of(
                     "id", com.playgrid.shared.db.SqlUuid.get(r, "id"),
                     "fixtureRef", r.getString("fixture_ref"),
@@ -168,6 +216,7 @@ public class PlayerController {
                 "SELECT EXISTS(SELECT 1 FROM social_follows WHERE user_id=? AND kind='PLAYER' AND target_id=?)",
                 Boolean.class, viewer, userId));
         return Map.of("privateProfile", false, "posts", posts, "matches", matches,
+                "sports",sports,"memberships",memberships,"achievements",achievements,
                 "followers", followers == null ? 0 : followers,
                 "followingCount", followingCount == null ? 0 : followingCount,
                 "isFollowing", isFollowing);
@@ -175,8 +224,7 @@ public class PlayerController {
 
     @GetMapping("/players/{userId}")
     public PublicPlayerDto getProfile(@PathVariable UUID userId) {
-        PlayerProfile profile = profileRepo.findById(userId)
-                .orElseThrow(() -> ApiException.notFound("PLAYER_NOT_FOUND", "Player profile not found"));
+        PlayerProfile profile = visibleProfile(userId);
         return toPublicDto(profile);
     }
 
@@ -184,6 +232,9 @@ public class PlayerController {
     @Transactional
     public PublicPlayerDto updateMyProfile(@Valid @RequestBody UpdateProfileRequest req) {
         var me = CurrentUser.require();
+        if (req.avatarUrl() != null && !req.avatarUrl().isBlank()) {
+            throw ApiException.badRequest("PHOTO_UPLOAD_REQUIRED", "Upload an image using the profile photo control.");
+        }
         if (req.jerseyNumber() != null && (req.jerseyNumber() < 0 || req.jerseyNumber() > 99)) {
             throw ApiException.badRequest("INVALID_JERSEY_NUMBER", "Jersey number must be between 0 and 99.");
         }
@@ -207,7 +258,7 @@ public class PlayerController {
                 .orElseGet(() -> new PlayerProfile(me.userId(), req.districtId(), clock.instant()));
         profile.update(req.bio(), req.districtId(), req.sportsCsv(), req.positionsCsv(), req.experienceBand(),
                 req.availabilityNote(), req.recruitmentOpen(), req.showStatsPublic(), req.allowDirectChat(),
-                req.searchOptInArea(), req.avatarUrl(), req.jerseyNumber(), req.preferredHandFoot(), clock.instant());
+                req.searchOptInArea(), null, req.jerseyNumber(), req.preferredHandFoot(), clock.instant());
         profile.updateExtended(req.username(), req.profileVisibility(), req.socialLinksJson(),
                 req.notificationPrefsJson(), req.lookingForTeam(), req.availableAsGuest(),
                 req.tempAvailability(), clock.instant());
@@ -221,7 +272,7 @@ public class PlayerController {
         }
         UUID validatedPost = req.pinnedPostId();
         if (validatedPost != null) {
-            Integer postOk = jdbc.queryForObject("SELECT COUNT(*) FROM posts WHERE id=? AND author_user_id=? AND deleted_at IS NULL",
+            Integer postOk = jdbc.queryForObject("SELECT COUNT(*) FROM posts WHERE id=? AND author_user_id=? AND deleted_at IS NULL AND audience IN ('DISTRICT','STATE','NATIONAL') AND team_id IS NULL AND club_id IS NULL",
                     Integer.class, validatedPost, me.userId());
             if (postOk == null || postOk == 0) {
                 throw ApiException.forbidden("POST_NOT_YOURS", "Only your own active posts can be pinned.");
@@ -238,10 +289,11 @@ public class PlayerController {
 
     @GetMapping(value = "/players/{userId}/cover", produces = "image/jpeg")
     public org.springframework.http.ResponseEntity<byte[]> getCover(@PathVariable UUID userId) {
+        visibleProfile(userId);
         var rows = jdbc.queryForList("SELECT cover_jpeg FROM player_profiles WHERE user_id=? AND cover_jpeg IS NOT NULL", byte[].class, userId);
         if (rows.isEmpty()) throw ApiException.notFound("COVER_UNAVAILABLE", "Cover photo not set");
         return org.springframework.http.ResponseEntity.ok()
-                .cacheControl(org.springframework.http.CacheControl.maxAge(java.time.Duration.ofHours(24)).cachePublic())
+                .cacheControl(org.springframework.http.CacheControl.noStore())
                 .body(rows.get(0));
     }
 
@@ -276,10 +328,11 @@ public class PlayerController {
 
     @GetMapping(value = "/players/{userId}/photo", produces = "image/jpeg")
     public org.springframework.http.ResponseEntity<byte[]> getPhoto(@PathVariable UUID userId) {
+        visibleProfile(userId);
         var rows = jdbc.queryForList("SELECT avatar_jpeg FROM player_profiles WHERE user_id=? AND avatar_jpeg IS NOT NULL", byte[].class, userId);
         if (rows.isEmpty()) throw ApiException.notFound("PHOTO_UNAVAILABLE", "Profile photo not set");
         return org.springframework.http.ResponseEntity.ok()
-                .cacheControl(org.springframework.http.CacheControl.maxAge(java.time.Duration.ofHours(24)).cachePublic())
+                .cacheControl(org.springframework.http.CacheControl.noStore())
                 .body(rows.get(0));
     }
 
@@ -363,7 +416,7 @@ public class PlayerController {
             return null;
         }
         PlayerStatsDto stats = null;
-        if (p.isShowStatsPublic()) {
+        if (p.isShowStatsPublic() || CurrentUser.getOptional().filter(v -> v.userId().equals(p.getUserId())).isPresent()) {
             var rows = jdbc.query(
                     "SELECT appearances, guest_appearances, wins, draws, losses, win_rate_pct FROM verified_player_stats WHERE user_id = ?",
                     (rs, i) -> new PlayerStatsDto(rs.getInt("appearances"), rs.getInt("guest_appearances"),
@@ -382,9 +435,9 @@ public class PlayerController {
                 p.getDistrictId(), p.getSportsCsv(), p.getPositionsCsv(), p.getExperienceBand(),
                 p.getAvailabilityNote(), p.getTempAvailability(), p.getJerseyNumber(), p.getPreferredHandFoot(),
                 p.isRecruitmentOpen(), p.isLookingForTeam(), p.isAvailableAsGuest(), p.getProfileVisibility(),
-                p.getSocialLinksJson(), p.getNotificationPrefsJson(), p.isAllowDirectChat(), p.isShowStatsPublic(),
+                p.getSocialLinksJson(), CurrentUser.getOptional().filter(v -> v.userId().equals(p.getUserId())).isPresent() ? p.getNotificationPrefsJson() : null, p.isAllowDirectChat(), p.isShowStatsPublic(),
                 p.getSearchOptInArea(), p.getProfileTheme(), p.getAccentPreset(), p.getProfileLayout(),
-                p.getFeaturedTeamId(), p.getPinnedPostId(), stats, teams
+                p.getFeaturedTeamId(), p.getPinnedPostId(), p.isBetaBot(), p.getAccountOrigin(), stats, teams
         );
     }
 
@@ -396,7 +449,7 @@ public class PlayerController {
             boolean recruitmentOpen, boolean lookingForTeam, boolean availableAsGuest, String profileVisibility,
             String socialLinksJson, String notificationPrefsJson, boolean allowDirectChat, boolean showStatsPublic,
             String searchOptInArea, String profileTheme, String accentPreset, String profileLayout,
-            UUID featuredTeamId, UUID pinnedPostId, PlayerStatsDto stats, List<String> activeTeams
+            UUID featuredTeamId, UUID pinnedPostId, boolean isBetaBot, String accountOrigin, PlayerStatsDto stats, List<String> activeTeams
     ) {}
     public record UpdateProfileRequest(
             String displayName, String username, String bio, UUID districtId, String sportsCsv, String positionsCsv,

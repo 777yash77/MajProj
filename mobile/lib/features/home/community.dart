@@ -206,7 +206,22 @@ class _Community extends ConsumerState<Community> {
                           final p = posts[i];
                           return Panel([
                             Row(children: [
-                              Expanded(child: TitleText(p['authorName'])),
+                              Expanded(
+                                child: Wrap(
+                                  spacing: 6,
+                                  crossAxisAlignment: WrapCrossAlignment.center,
+                                  children: [
+                                    TitleText(p['authorName']),
+                                    if (p['isBetaBot'] == true)
+                                      const Chip(
+                                        label: Text('Beta Bot User',
+                                            style: TextStyle(fontSize: 10)),
+                                        visualDensity: VisualDensity.compact,
+                                        padding: EdgeInsets.zero,
+                                      ),
+                                  ],
+                                ),
+                              ),
                               if (p['mine'] != true)
                                 TextButton(
                                     onPressed: () =>
@@ -306,7 +321,9 @@ class _Discussion extends ConsumerState<Discussion> {
           (data) => Column(children: [
                 for (final c in rows(data))
                   ListTile(
-                      title: Text(c['authorName']),
+                      title: Text(c['isBetaBot'] == true
+                          ? "${c['authorName']} · Beta Bot User"
+                          : c['authorName']),
                       subtitle: Text(c['body']),
                       onTap: () => setState(() => parent = c))
               ])),

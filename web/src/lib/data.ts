@@ -153,12 +153,14 @@ export type Fixture = {
 export type Challenge = {
   id: string;
   challengeRef: string;
+  notes?: string;
   sportFormatId: string;
   venueName: string;
   hostTeamName: string;
   hostTeamId: string;
   matchMode: string;
   startAt: string;
+  playersPerSide: number;
   opponentSharePaise: number;
   status: string;
 };

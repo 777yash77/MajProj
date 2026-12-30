@@ -286,11 +286,17 @@ class ReleaseCertificationIntegrationTest {
                 "VALUES (?, ?, ?, ?, ?, ?, ?, 'FRIENDLY', FALSE, ?, ?, 'IN_PROGRESS', ?, ?)",
                 fixId, "PG-D-" + UUID.randomUUID().toString().substring(0, 8), v.getId(), r.getId(), fmt, t.getId(), tOpp.getId(),
                 java.sql.Timestamp.from(now.minusSeconds(3600)), java.sql.Timestamp.from(now), java.sql.Timestamp.from(now), java.sql.Timestamp.from(now));
-        runAs(admin, Set.of("PLAYER"), () -> matchController.submitScore(fixId, new MatchController.SubmitScoreRequest(t.getId(), 3, 1, "Won")));
-        runAs(opp, Set.of("PLAYER"), () -> matchController.submitScore(fixId, new MatchController.SubmitScoreRequest(tOpp.getId(), 2, 2, "Draw")));
+        runAs(admin, Set.of("PLAYER"), () -> assertThrows(ApiException.class, () ->
+                matchController.submitScore(fixId, new MatchController.SubmitScoreRequest(t.getId(), 3, 1, "No attendance"))));
+        jdbc.update("""
+                INSERT INTO fixture_attendance (id,fixture_id,team_id,user_id,method)
+                VALUES (UUID(),?,?,?,'QR_CODE'),(UUID(),?,?,?,'QR_CODE')
+                """,fixId,t.getId(),admin,fixId,tOpp.getId(),opp);
+        runAs(admin, Set.of("PLAYER"), () -> matchController.submitScore(fixId, new MatchController.SubmitScoreRequest(t.getId(), 3, 1, "Won",List.of(admin,opp))));
+        runAs(opp, Set.of("PLAYER"), () -> matchController.submitScore(fixId, new MatchController.SubmitScoreRequest(tOpp.getId(), 2, 2, "Draw",List.of(opp,admin))));
         // Once DISPUTED, further score submissions MUST be rejected and dispute count stays 1!
         runAs(opp, Set.of("PLAYER"), () -> assertThrows(ApiException.class, () ->
-                matchController.submitScore(fixId, new MatchController.SubmitScoreRequest(tOpp.getId(), 1, 2, "Won"))));
+                matchController.submitScore(fixId, new MatchController.SubmitScoreRequest(tOpp.getId(), 1, 2, "Won",List.of(opp,admin)))));
         Integer openCount = jdbc.queryForObject("SELECT COUNT(*) FROM result_disputes WHERE fixture_id=? AND status='OPEN'", Integer.class, fixId);
         assertEquals(1, openCount, "Duplicate discrepant submissions must not duplicate OPEN disputes!");
     }
@@ -386,7 +392,10 @@ class ReleaseCertificationIntegrationTest {
                     null, null, null, null, null, null, false, 2, null, "ANY", null, false));
             UUID cid = (UUID) ((Map<?, ?>) cr.getBody().get("contract")).get("id");
             var cfs = jdbc.queryForList("SELECT id FROM contract_fixtures WHERE contract_id=? ORDER BY sequence_no", UUID.class, cid);
-            contractApi.updateFixtureStatus(cid, cfs.get(0), new ContractController.FixtureStatusRequest("COMPLETED", "Done"));
+            assertThrows(ApiException.class, () -> contractApi.updateFixtureStatus(cid, cfs.get(0),
+                    new ContractController.FixtureStatusRequest("COMPLETED", "Done")));
+            // Set up the historical completed slot independently of the now-forbidden unilateral action.
+            jdbc.update("UPDATE contract_fixtures SET status='COMPLETED' WHERE id=?",cfs.get(0));
             contractApi.updateFixtureStatus(cid, cfs.get(1), new ContractController.FixtureStatusRequest("CANCELLED", "Rain"));
             contractApi.updateFixtureStatus(cid, cfs.get(2), new ContractController.FixtureStatusRequest("CANCELLED", "Rain"));
             assertEquals("COMPLETED", jdbc.queryForObject("SELECT status FROM open_contracts WHERE id=?", String.class, cid));

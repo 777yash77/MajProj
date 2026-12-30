@@ -85,8 +85,7 @@ class _Shell extends ConsumerState<ShellScreen> {
                   icon: Icon(Icons.home_outlined), label: 'Home'),
               NavigationDestination(
                   icon: Icon(Icons.explore_outlined), label: 'Explore'),
-              NavigationDestination(
-                  icon: Icon(Icons.bolt), label: 'Play'),
+              NavigationDestination(icon: Icon(Icons.bolt), label: 'Play'),
               NavigationDestination(
                   icon: Icon(Icons.chat_bubble_outline), label: 'Messages'),
               NavigationDestination(
@@ -256,6 +255,15 @@ class Profile extends ConsumerWidget {
           '/players/${u.userId}',
           (p) => Panel([
                 const TitleText('Player profile'),
+                if (p['isBetaBot'] == true)
+                  const Align(
+                    alignment: Alignment.centerLeft,
+                    child: Chip(
+                      label:
+                          Text('Beta Bot User', style: TextStyle(fontSize: 11)),
+                      visualDensity: VisualDensity.compact,
+                    ),
+                  ),
                 Text(p['bio'] ?? ''),
                 Text("${p['sportsCsv']} · ${p['positionsCsv']}"),
                 Text((p['activeTeams'] as List).join(' · ')),
@@ -263,38 +271,95 @@ class Profile extends ConsumerWidget {
                     ? 'Stats private'
                     : "Verified appearances · ${p['stats']['appearances']}")
               ])),
+      Remote('/rewards/me', (r) {
+        final comp = r['completion'] as Map? ?? {};
+        final pct = (comp['percentage'] as num?)?.toInt() ?? 0;
+        final coins = (r['coinBalance'] as num?)?.toInt() ?? 0;
+        final xp = (r['xpTotal'] as num?)?.toInt() ?? 0;
+        final level = (r['level'] as num?)?.toInt() ?? 1;
+        final nextXp = (r['nextLevelXp'] as num?)?.toInt() ?? 100;
+        final progress = nextXp <= 0 ? 1.0 : (xp / nextXp).clamp(0.0, 1.0);
+        return Panel([
+          const TitleText('Rewards & Progress'),
+          Wrap(
+            spacing: 16,
+            children: [
+              Text('$coins PlayGrid Coins',
+                  style: const TextStyle(fontWeight: FontWeight.w800)),
+              Text('Level $level · $xp XP'),
+            ],
+          ),
+          const SizedBox(height: 6),
+          LinearProgressIndicator(value: progress),
+          const SizedBox(height: 6),
+          Text('Profile $pct% complete'),
+          TweenAnimationBuilder<double>(
+            tween: Tween(end: pct / 100),
+            duration: MediaQuery.disableAnimationsOf(context)
+                ? Duration.zero
+                : const Duration(milliseconds: 180),
+            builder: (_, value, child) => LinearProgressIndicator(
+                value: value, semanticsLabel: 'Profile completion'),
+          ),
+          ExpansionTile(
+            tilePadding: EdgeInsets.zero,
+            title: const Text('Completion checklist'),
+            children: [
+              for (final step in rows(comp['steps'] ?? []))
+                ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: Text(step['label']),
+                    subtitle: Text(step['claimed'] == true
+                        ? 'Claimed'
+                        : '${step['coins']} coins'),
+                    leading: Icon(step['completed'] == true
+                        ? Icons.check_circle
+                        : Icons.radio_button_unchecked))
+            ],
+          ),
+          ExpansionTile(
+            tilePadding: EdgeInsets.zero,
+            title: const Text('Reward history'),
+            children: [
+              if (rows(r['history']).isEmpty) const Text('No rewards yet.'),
+              for (final tx in rows(r['history']))
+                ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: Text(tx['note']),
+                    subtitle: Text(
+                        "${localTime(tx['createdAt'])} · ${tx['coinsDelta']} coins · ${tx['xpDelta']} XP")),
+            ],
+          ),
+          if (comp['nextActionMessage'] != null)
+            Text('${comp['nextActionMessage']}',
+                style: Theme.of(context).textTheme.bodySmall),
+          Text(
+              'Coins are non-monetary rewards and never affect competitive rankings.',
+              style: Theme.of(context).textTheme.bodySmall),
+        ]);
+      }),
       Remote(
-          '/rewards/me',
-          (r) {
-            final comp = r['completion'] as Map? ?? {};
-            final pct = (comp['percentage'] as num?)?.toInt() ?? 0;
-            final coins = (r['coinBalance'] as num?)?.toInt() ?? 0;
-            final xp = (r['xpTotal'] as num?)?.toInt() ?? 0;
-            final level = (r['level'] as num?)?.toInt() ?? 1;
-            final nextXp = (r['nextLevelXp'] as num?)?.toInt() ?? 100;
-            final progress = nextXp <= 0 ? 1.0 : (xp / nextXp).clamp(0.0, 1.0);
-            return Panel([
-              const TitleText('Rewards & Progress'),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Text('$coins PlayGrid Coins',
-                      style: const TextStyle(fontWeight: FontWeight.w800)),
-                  Text('Level $level · $xp XP'),
-                ],
-              ),
-              const SizedBox(height: 6),
-              LinearProgressIndicator(value: progress),
-              const SizedBox(height: 6),
-              Text('Profile $pct% complete'),
-              if (comp['nextActionMessage'] != null)
-                Text('${comp['nextActionMessage']}',
-                    style: Theme.of(context).textTheme.bodySmall),
-              Text(
-                  'Coins are non-monetary rewards and never affect competitive rankings.',
-                  style: Theme.of(context).textTheme.bodySmall),
-            ]);
-          }),
+          '/players/${u.userId}/overview',
+          (data) => Panel([
+                const TitleText('Sport history'),
+                if (rows(data['sports']).isEmpty)
+                  const Text(
+                      'Verified games appear after both sides confirm who played.'),
+                for (final s in rows(data['sports']))
+                  Text("${s['name']} · ${s['appearances']} games"),
+                if (rows(data['memberships']).isNotEmpty)
+                  ExpansionTile(
+                      title: const Text('Membership history'),
+                      tilePadding: EdgeInsets.zero,
+                      children: [
+                        for (final t in rows(data['memberships']))
+                          ListTile(
+                              contentPadding: EdgeInsets.zero,
+                              title: Text(t['teamName']),
+                              subtitle: Text(
+                                  "${t['clubName'] ?? ''} ${t['role']} · ${t['status']}"))
+                      ]),
+              ])),
       Remote(
           '/courts/record',
           (data) => Panel([

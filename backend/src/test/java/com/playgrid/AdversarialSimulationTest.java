@@ -550,9 +550,10 @@ class AdversarialSimulationTest {
         callAs(u.get(1), Set.of("PLAYER"), () -> contractApi.accept(c13Id, new ContractController.AcceptContractRequest(1)));
         callAs(u.get(2), Set.of("PLAYER"), () -> contractApi.accept(c13Id, new ContractController.AcceptContractRequest(1)));
         var cfIds = jdbc.queryForList("SELECT id FROM contract_fixtures WHERE contract_id=? ORDER BY sequence_no", UUID.class, c13Id);
-        callAs(u.get(1), Set.of("PLAYER"), () -> contractApi.updateFixtureStatus(c13Id, cfIds.get(0), new ContractController.FixtureStatusRequest("COMPLETED", "Win")));
-        callAs(u.get(1), Set.of("PLAYER"), () -> contractApi.updateFixtureStatus(c13Id, cfIds.get(1), new ContractController.FixtureStatusRequest("COMPLETED", "Loss")));
-        callAs(u.get(1), Set.of("PLAYER"), () -> contractApi.updateFixtureStatus(c13Id, cfIds.get(2), new ContractController.FixtureStatusRequest("COMPLETED", "Win")));
+        org.junit.jupiter.api.Assertions.assertThrows(com.playgrid.shared.error.ApiException.class, () ->
+                callAs(u.get(1), Set.of("PLAYER"), () -> contractApi.updateFixtureStatus(c13Id, cfIds.get(0), new ContractController.FixtureStatusRequest("COMPLETED", "Win"))));
+        // Prepare historical completed rows for the final-cancellation aggregation test.
+        jdbc.update("UPDATE contract_fixtures SET status='COMPLETED' WHERE contract_id=? AND sequence_no<=3",c13Id);
         callAs(u.get(1), Set.of("PLAYER"), () -> contractApi.updateFixtureStatus(c13Id, cfIds.get(3), new ContractController.FixtureStatusRequest("CANCELLED", "Rain")));
         callAs(u.get(1), Set.of("PLAYER"), () -> contractApi.updateFixtureStatus(c13Id, cfIds.get(4), new ContractController.FixtureStatusRequest("CANCELLED", "Rain")));
         String c13Status = jdbc.queryForObject("SELECT status FROM open_contracts WHERE id=?", String.class, c13Id);
@@ -575,6 +576,7 @@ class AdversarialSimulationTest {
         latch.countDown();
         try { sf1.get(); sf2.get(); } catch (Exception ignored) {}
         pool.shutdown();
+        assertEquals(1,winners.get(),"Exactly one opponent must win concurrent selection");
         System.out.println("SCENARIO_12 simultaneous_select_winners=" + winners.get());
 
         // Scenario 2, 3, 4, 5, 6b, 7, 16, 17: Match prep + GPS + booking cancel + removal + reschedule

@@ -87,9 +87,12 @@ public class RewardService {
     /** Computes authoritative 0–100% completion and optionally grants newly eligible one-time rewards. */
     @Transactional
     public CompletionStatus evaluateProfileCompletion(UUID userId, boolean awardEligible) {
+        // Serialise first-time completion and wallet creation for concurrent profile edits.
+        if (awardEligible) jdbc.queryForList("SELECT id FROM users WHERE id=? FOR UPDATE", userId);
         var rows = jdbc.queryForList("""
                 SELECT u.display_name, u.enabled,
-                       p.username, p.avatar_url, p.cover_url, p.bio, p.district_id,
+                       p.username, IF(p.avatar_jpeg IS NOT NULL, p.avatar_url, NULL) avatar_url,
+                       IF(p.cover_jpeg IS NOT NULL, p.cover_url, NULL) cover_url, p.bio, p.district_id,
                        p.search_opt_in_area, p.sports_csv, p.positions_csv, p.experience_band,
                        p.availability_note, p.temp_availability, p.privacy_reviewed_at,
                        p.preferred_hand_foot, p.is_synthetic
@@ -203,7 +206,6 @@ public class RewardService {
     public boolean tryGrantMilestone(UUID userId, String rewardCode, String sourceEvent, String note) {
         try {
             boolean synthetic = isSyntheticUser(userId);
-            ensureWallet(userId, synthetic);
             return grantOneTimeLocked(userId, rewardCode, sourceEvent,
                     "milestone:" + userId + ":" + rewardCode, note, synthetic);
         } catch (Exception ex) {
@@ -388,7 +390,7 @@ public class RewardService {
                 INSERT IGNORE INTO profile_reminder_state (user_id, is_synthetic, updated_at)
                 SELECT u.id, COALESCE(p.is_synthetic, FALSE), ?
                 FROM users u LEFT JOIN player_profiles p ON p.user_id = u.id
-                WHERE u.enabled = TRUE
+                WHERE u.enabled = TRUE AND NOT EXISTS (SELECT 1 FROM profile_reminder_state s WHERE s.user_id=u.id)
                 """, Timestamp.from(now));
         var candidates = jdbc.queryForList("""
                 SELECT u.id, u.created_at, s.completed_once, s.reminders_sent, s.last_sent_at,
@@ -397,8 +399,10 @@ public class RewardService {
                 JOIN profile_reminder_state s ON s.user_id = u.id
                 WHERE u.enabled = TRUE AND s.is_synthetic = FALSE
                   AND s.completed_once = FALSE AND s.dismissed = FALSE AND s.disabled = FALSE
-                  AND s.reminders_sent < 4
-                """);
+                  AND s.reminders_sent < 4 AND (s.snoozed_until IS NULL OR s.snoozed_until<=?)
+                  AND TIMESTAMPDIFF(HOUR,u.created_at,?) >= CASE s.reminders_sent
+                      WHEN 0 THEN 24 WHEN 1 THEN 72 WHEN 2 THEN 168 ELSE 336 END
+                """,Timestamp.from(now),Timestamp.from(now));
         int sent = 0;
         for (Map<String, Object> c : candidates) {
             UUID userId = SqlUuid.from(c.get("id").toString());

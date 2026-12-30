@@ -36,8 +36,9 @@ public class BookingService {
     private final OutboxService outbox;
     private final PlayGridProperties properties;
     private final Clock clock;
+    private final com.playgrid.match.application.FixtureSchedule schedule;
 
-    public BookingService(BookingQuoteRepository quoteRepo, BookingRepository bookingRepo,
+    public BookingService(com.playgrid.match.application.FixtureSchedule schedule, BookingQuoteRepository quoteRepo, BookingRepository bookingRepo,
                           ResourceRepository resourceRepo, VenueAccessService venueAccess,
                           JdbcTemplate jdbc, AuditService audit, OutboxService outbox,
                           PlayGridProperties properties, Clock clock) {
@@ -50,6 +51,7 @@ public class BookingService {
         this.outbox = outbox;
         this.properties = properties;
         this.clock = clock;
+        this.schedule = schedule;
     }
 
     @Transactional
@@ -284,6 +286,7 @@ public class BookingService {
                       AND status IN ('DRAFT','OPPONENT_CONFIRMED','LINEUPS_CONFIRMED','AWAITING_CHECK_IN','READY_TO_START','SCHEDULED','CHECK_IN_OPEN')
                     """, java.sql.Timestamp.from(now), bookingId);
             for (UUID fxId : affectedFixtures) {
+                schedule.sync(fxId,"CANCELLED");
                 List<UUID> reps = jdbc.queryForList("""
                         SELECT DISTINCT m.user_id FROM fixtures f
                         JOIN team_memberships m ON m.team_id IN (f.home_team_id, f.away_team_id)

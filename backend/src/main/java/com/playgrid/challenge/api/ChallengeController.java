@@ -47,8 +47,9 @@ public class ChallengeController {
     private final AuditService audit;
     private final OutboxService outbox;
     private final Clock clock;
+    private final com.playgrid.match.application.FixtureSchedule schedule;
 
-    public ChallengeController(JdbcTemplate jdbc, TeamService teamService, BookingService bookingService,
+    public ChallengeController(com.playgrid.match.application.FixtureSchedule schedule, JdbcTemplate jdbc, TeamService teamService, BookingService bookingService,
                                PaymentService paymentService, AuditService audit, OutboxService outbox, Clock clock) {
         this.jdbc = jdbc;
         this.teamService = teamService;
@@ -57,6 +58,7 @@ public class ChallengeController {
         this.audit = audit;
         this.outbox = outbox;
         this.clock = clock;
+        this.schedule = schedule;
     }
 
     @GetMapping
@@ -64,12 +66,19 @@ public class ChallengeController {
             @org.springframework.web.bind.annotation.RequestParam(required = false) UUID sportFormatId,
             @org.springframework.web.bind.annotation.RequestParam(required = false) UUID districtId,
             @org.springframework.web.bind.annotation.RequestParam(required = false) String status,
-            @org.springframework.web.bind.annotation.RequestParam(required = false) Long maxSharePaise
+            @org.springframework.web.bind.annotation.RequestParam(required = false) Long maxSharePaise,
+            @org.springframework.web.bind.annotation.RequestParam(required=false) Integer players,
+            @org.springframework.web.bind.annotation.RequestParam(required=false) Instant after,
+            @org.springframework.web.bind.annotation.RequestParam(required=false) Instant before
     ) {
         StringBuilder sql = new StringBuilder(
-                "SELECT c.id, c.challenge_ref, c.host_team_id, ht.name AS host_team_name, ht.reliability_score, c.target_team_id, c.sport_format_id, c.booking_id, c.venue_id, v.name AS venue_name, c.start_at, c.end_at, c.match_mode, c.total_cost_paise, c.opponent_share_paise, c.status, c.notes, c.expires_at " +
+                "SELECT c.id, c.challenge_ref, c.host_team_id, ht.name AS host_team_name, ht.reliability_score, c.players_per_side, c.target_team_id, c.sport_format_id, c.booking_id, c.venue_id, v.name AS venue_name, c.start_at, c.end_at, c.match_mode, c.total_cost_paise, c.opponent_share_paise, c.status, c.notes, c.expires_at " +
                 "FROM challenges c JOIN teams ht ON ht.id = c.host_team_id LEFT JOIN venues v ON v.id = c.venue_id WHERE 1=1");
         java.util.List<Object> params = new java.util.ArrayList<>();
+        if (players!=null) {sql.append(" AND c.players_per_side=?"); params.add(players);}
+        if (after!=null) {sql.append(" AND c.start_at>=?"); params.add(java.sql.Timestamp.from(after));}
+        if (before!=null) {sql.append(" AND c.start_at<?"); params.add(java.sql.Timestamp.from(before));}
+        sql.append(" AND (c.status<>'OPEN' OR (c.start_at>UTC_TIMESTAMP(6) AND (c.expires_at IS NULL OR c.expires_at>UTC_TIMESTAMP(6))))");
         if (status != null && !status.isBlank()) {
             if (!"ALL".equalsIgnoreCase(status)) {
                 sql.append(" AND c.status = ?");
@@ -87,6 +96,7 @@ public class ChallengeController {
                         Map.entry("challengeRef", rs.getString("challenge_ref")),
                         Map.entry("hostTeamId", SqlUuid.get(rs, "host_team_id")),
                         Map.entry("hostTeamName", rs.getString("host_team_name")),
+                        Map.entry("playersPerSide",rs.getInt("players_per_side")),
                         Map.entry("hostReliability", rs.getInt("reliability_score")),
                         Map.entry("sportFormatId", SqlUuid.get(rs, "sport_format_id")),
                         Map.entry("matchMode", rs.getString("match_mode")),
@@ -122,8 +132,10 @@ public class ChallengeController {
                 challengeId
         );
         if (rows.isEmpty()) throw ApiException.notFound("CHALLENGE_NOT_FOUND", "Challenge not found");
+        UUID viewer=CurrentUser.getOptional().map(p->p.userId()).orElse(null);
+        boolean host=viewer!=null && teamService.isOfficialRepresentative((UUID)rows.get(0).get("hostTeamId"),viewer);
         var apps = jdbc.query(
-                "SELECT a.id, a.applicant_team_id, t.name AS team_name, a.status, a.message, a.created_at FROM challenge_applications a JOIN teams t ON t.id = a.applicant_team_id WHERE a.challenge_id = ? ORDER BY a.created_at",
+                "SELECT a.id, a.applicant_team_id, t.name AS team_name, a.status, a.message, a.created_at FROM challenge_applications a JOIN teams t ON t.id = a.applicant_team_id WHERE a.challenge_id = ? AND (? OR a.submitted_by_user_id=?) ORDER BY a.created_at",
                 (rs, i) -> Map.of(
                         "id", SqlUuid.get(rs, "id"),
                         "applicantTeamId", SqlUuid.get(rs, "applicant_team_id"),
@@ -131,7 +143,7 @@ public class ChallengeController {
                         "status", rs.getString("status"),
                         "message", rs.getString("message") == null ? "" : rs.getString("message")
                 ),
-                challengeId
+                challengeId,host,viewer
         );
         return Map.of("challenge", rows.get(0), "applications", apps);
     }
@@ -142,6 +154,8 @@ public class ChallengeController {
         var me = CurrentUser.require();
         Team host = teamService.requireTeam(req.hostTeamId());
         teamService.requireOfficialRepresentative(host, me.userId());
+        if (req.playersPerSide()==null || req.playersPerSide()<2 || req.playersPerSide()>30)
+            throw ApiException.badRequest("SIDE_SIZE","Choose 2 to 30 players per side.");
         if (req.targetTeamId() != null && req.targetTeamId().equals(host.getId())) {
             throw ApiException.badRequest("SELF_CHALLENGE", "A team cannot challenge itself");
         }
@@ -150,19 +164,31 @@ public class ChallengeController {
             throw ApiException.forbidden("RANKED_ASSIGNMENT_REQUIRED", "Official ranked fixtures must be system/admin assigned; open challenges are FRIENDLY");
         }
         UUID venueId = req.venueId();
-        Instant start = Instant.parse(req.startAt());
-        Instant end = Instant.parse(req.endAt());
+        Instant start, end;
+        try {
+            start=Instant.parse(req.startAt());
+            end=Instant.parse(req.endAt());
+        } catch (java.time.DateTimeException invalid) {
+            throw ApiException.badRequest("INVALID_SLOT","Provide valid start and end times.");
+        }
         long total = req.totalCostPaise();
         if (req.bookingId() != null) {
             Booking b = bookingService.requireBooking(req.bookingId());
             if (!b.getBookedByUserId().equals(me.userId()) && !teamService.isOfficialRepresentative(host.getId(), b.getBookedByUserId())) {
                 throw ApiException.forbidden("BOOKING_NOT_OWNED", "Booking does not belong to your team");
             }
+            schedule.validateBooking(b.getId(),host.getSportFormatId(),2*req.playersPerSide());
+            if (b.getTeamId()!=null && !b.getTeamId().equals(host.getId()))
+                throw ApiException.forbidden("BOOKING_TEAM","Booking belongs to a different team.");
             venueId = b.getVenueId();
             start = b.getStartAt();
             end = b.getEndAt();
             total = b.getQuotedTotalPaise();
         }
+        if (!start.isAfter(clock.instant()) || !end.isAfter(start))
+            throw ApiException.badRequest("INVALID_SLOT","Choose a future match with a positive duration.");
+        if (!java.util.Set.of("RANKED","PRACTICE","FRIENDLY").contains(mode))
+            throw ApiException.badRequest("INVALID_MODE","Unsupported match mode.");
         if (req.opponentSharePaise() > total) {
             throw ApiException.badRequest("INVALID_SHARE", "Opponent share cannot exceed total booking cost");
         }
@@ -170,9 +196,9 @@ public class ChallengeController {
         UUID id = UUID.randomUUID();
         String ref = HashUtils.shortCode("PG-CH");
         jdbc.update(
-                "INSERT INTO challenges (id, challenge_ref, host_team_id, target_team_id, created_by_user_id, sport_format_id, booking_id, venue_id, start_at, end_at, match_mode, total_cost_paise, opponent_share_paise, payment_recipient_user_id, payment_due_at, notes, material_version, status, expires_at, created_at, updated_at) " +
-                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, 'OPEN', ?, ?, ?)",
-                id, ref, host.getId(), req.targetTeamId(), me.userId(), host.getSportFormatId(), req.bookingId(),
+                "INSERT INTO challenges (id, players_per_side, challenge_ref, host_team_id, target_team_id, created_by_user_id, sport_format_id, booking_id, venue_id, start_at, end_at, match_mode, total_cost_paise, opponent_share_paise, payment_recipient_user_id, payment_due_at, notes, material_version, status, expires_at, created_at, updated_at) " +
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, 'OPEN', ?, ?, ?)",
+                id, req.playersPerSide(), ref, host.getId(), req.targetTeamId(), me.userId(), host.getSportFormatId(), req.bookingId(),
                 venueId, java.sql.Timestamp.from(start), java.sql.Timestamp.from(end), mode,
                 total, req.opponentSharePaise(), me.userId(), java.sql.Timestamp.from(start.minusSeconds(3600)),
                 req.notes(), java.sql.Timestamp.from(start), java.sql.Timestamp.from(now), java.sql.Timestamp.from(now)
@@ -189,7 +215,7 @@ public class ChallengeController {
         Team applicant = teamService.requireTeam(req.applicantTeamId());
         teamService.requireOfficialRepresentative(applicant, me.userId());
         var rows = jdbc.query(
-                "SELECT host_team_id, status, start_at, end_at, material_version FROM challenges WHERE id = ?",
+                "SELECT host_team_id, status, start_at, end_at, material_version FROM challenges WHERE id = ? FOR UPDATE",
                 (rs, i) -> new Object[]{SqlUuid.get(rs, "host_team_id"), rs.getString("status"),
                         rs.getTimestamp("start_at").toInstant(), rs.getTimestamp("end_at").toInstant(), rs.getInt("material_version")},
                 challengeId
@@ -198,6 +224,9 @@ public class ChallengeController {
         UUID hostTeamId = (UUID) rows.get(0)[0];
         if (!"OPEN".equals(rows.get(0)[1])) throw ApiException.conflict("CHALLENGE_NOT_OPEN", "Challenge is no longer open");
         if (hostTeamId.equals(applicant.getId())) throw ApiException.badRequest("SELF_CHALLENGE", "Cannot apply to your own challenge");
+        requireAvailable(challengeId,applicant);
+        if (!jdbc.queryForList("SELECT id FROM challenge_applications WHERE challenge_id=? AND applicant_team_id=? AND status='PENDING'",challengeId,applicant.getId()).isEmpty())
+            throw ApiException.conflict("DUPLICATE_APPLICATION","Your team already applied.");
         // Check no shared active permanent players between host and applicant
         Integer shared = jdbc.queryForObject(
                 "SELECT COUNT(*) FROM team_memberships a JOIN team_memberships b ON a.user_id = b.user_id " +
@@ -253,17 +282,14 @@ public class ChallengeController {
 
         UUID awayTeamId = (UUID) aRows.get(0)[0];
         UUID awayRepId = (UUID) aRows.get(0)[1];
-        // Prevent accepting a team that already has a conflicting active fixture in this window.
-        Integer conflict = jdbc.queryForObject("""
-                SELECT COUNT(*) FROM fixtures f
-                WHERE (f.home_team_id = ? OR f.away_team_id = ?)
-                  AND f.status NOT IN ('CANCELLED','EXPIRED','ABANDONED')
-                  AND f.start_at < ? AND f.end_at > ?
-                """, Integer.class, awayTeamId, awayTeamId,
-                java.sql.Timestamp.from((Instant) c[7]), java.sql.Timestamp.from((Instant) c[6]));
-        if (conflict != null && conflict > 0) {
-            throw ApiException.conflict("OPPONENT_CONFLICT", "Selected opponent already has a match scheduled during this window.");
+        Team away=teamService.requireTeam(awayTeamId);
+        requireAvailable(challengeId,away);
+        teamService.requireOfficialRepresentative(away,awayRepId);
+        if (c[4]!=null) {
+            int size=jdbc.queryForObject("SELECT COALESCE(players_per_side,2) FROM challenges WHERE id=?",Integer.class,challengeId);
+            schedule.validateBooking((UUID)c[4],host.getSportFormatId(),size*2);
         }
+        schedule.reserveTeams(hostTeamId,awayTeamId,challengeId,java.sql.Timestamp.from((Instant)c[6]),java.sql.Timestamp.from((Instant)c[7]));
         Instant now = clock.instant();
 
         jdbc.update("UPDATE challenges SET status = 'MATCHED', selected_application_id = ?, updated_at = ? WHERE id = ?",
@@ -329,17 +355,28 @@ public class ChallengeController {
         Team host = teamService.requireTeam((UUID) rows.get(0)[0]);
         teamService.requireOfficialRepresentative(host, me.userId());
         Instant now = clock.instant();
-        jdbc.update("UPDATE challenges SET status = 'PRIVATE_FALLBACK', updated_at = ? WHERE id = ?",
-                java.sql.Timestamp.from(now), challengeId);
+        if (jdbc.update("UPDATE challenges SET status = 'PRIVATE_FALLBACK', updated_at = ? WHERE id = ? AND status IN ('OPEN','EXPIRED')",
+                java.sql.Timestamp.from(now), challengeId)!=1)
+            throw ApiException.conflict("CHALLENGE_CLOSED","This challenge is no longer available for fallback.");
         jdbc.update("UPDATE challenge_applications SET status = 'SUPERSEDED', responded_at = ? WHERE challenge_id = ? AND status = 'PENDING'",
                 java.sql.Timestamp.from(now), challengeId);
         audit.record(me.userId(), "CHALLENGE_PRIVATE_FALLBACK", "CHALLENGE", challengeId, null, host.getId(), Map.of());
         return Map.of("status", "PRIVATE_FALLBACK", "bookingPreserved", rows.get(0)[1] != null, "hostNetCostPaise", rows.get(0)[2]);
     }
 
+    private void requireAvailable(UUID challenge,Team applicant) {
+        if (jdbc.queryForList("""
+                SELECT id FROM challenges WHERE id=? AND status='OPEN' AND start_at>?
+                AND (expires_at IS NULL OR expires_at>?) AND sport_format_id=?
+                AND (target_team_id IS NULL OR target_team_id=?) FOR UPDATE
+                """,challenge,java.sql.Timestamp.from(clock.instant()),java.sql.Timestamp.from(clock.instant()),
+                applicant.getSportFormatId(),applicant.getId()).isEmpty())
+            throw ApiException.conflict("CHALLENGE_UNAVAILABLE","Check the deadline, invited team and sport.");
+    }
+
     public record CreateChallengeRequest(@NotNull UUID hostTeamId, UUID targetTeamId, UUID bookingId, UUID venueId,
                                          @NotBlank String startAt, @NotBlank String endAt, String matchMode,
                                          @PositiveOrZero long totalCostPaise, @PositiveOrZero long opponentSharePaise,
-                                         String notes) {}
+                                         String notes,Integer playersPerSide) {}
     public record ApplyChallengeRequest(@NotNull UUID applicantTeamId, String message) {}
 }

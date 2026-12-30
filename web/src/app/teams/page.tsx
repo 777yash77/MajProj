@@ -48,6 +48,7 @@ type Member = {
   avatarUrl?: string;
   role: string;
   permanent: boolean;
+  isBetaBot?: boolean;
 };
 type Detail = {
   team: Team;
@@ -307,7 +308,9 @@ function Directory() {
                     </tr>
                   </thead>
                   <tbody>
-                    {list.map((p) => (
+                    {[...list]
+                      .sort((a, b) => a.monthlyPricePaise - b.monthlyPricePaise)
+                      .map((p) => (
                       <tr key={p.code}>
                         <td>{p.name}</td>
                         <td>{formatInr(p.monthlyPricePaise)}</td>
@@ -332,6 +335,9 @@ function Directory() {
   );
 }
 
+type ProfileTab = "OVERVIEW" | "ROSTER" | "MATCHES" | "GALLERY" | "MANAGE";
+type ManageSection = "BRANDING" | "RECRUITMENT" | "LEADERSHIP" | "PLAN";
+
 function Profile({ id, plans }: { id: string; plans: Plan[] }) {
   const { user } = useAuth();
   const sports = useData<(Named & { code: string })[]>("/sports/formats");
@@ -344,6 +350,8 @@ function Profile({ id, plans }: { id: string; plans: Plan[] }) {
   const games = useData<Fixture[]>(user ? "/fixtures" : null);
   const a = useAction();
   const logoInput = useRef<HTMLInputElement>(null);
+  const [tab, setTab] = useState<ProfileTab>("OVERVIEW");
+  const [section, setSection] = useState<ManageSection>("BRANDING");
   const fixtures = games.data?.filter(
     (f) => f.homeTeamId === id || f.awayTeamId === id,
   );
@@ -355,111 +363,610 @@ function Profile({ id, plans }: { id: string; plans: Plan[] }) {
           user?.userId === t.adminUserId || user?.userId === t.captainUserId;
         const coAdminCount = activeMembers.filter((m) => m.role === "CO_ADMIN").length;
         const captainCount = activeMembers.filter((m) => m.role === "CAPTAIN").length;
+        const leaders = activeMembers.filter((m) =>
+          ["ADMIN", "CO_ADMIN", "CAPTAIN"].includes(m.role),
+        );
+        const sportCode =
+          sports.data?.find((s) => s.id === t.sportFormatId)?.code || "FOOTBALL";
+        const sportAsset = sportCode.startsWith("CRICKET")
+          ? "CRICKET"
+          : sportCode.startsWith("VOLLEYBALL")
+            ? "VOLLEYBALL"
+            : sportCode.startsWith("BASKETBALL")
+              ? "BASKETBALL"
+              : sportCode.startsWith("BADMINTON")
+                ? "BADMINTON"
+                : sportCode.startsWith("TENNIS")
+                  ? "TENNIS"
+                  : "FOOTBALL";
+        const decided = t.stats.wins + t.stats.draws + t.stats.losses;
+        const winRate =
+          decided > 0 ? Math.round((t.stats.wins * 100) / decided) : 0;
+        const capPct =
+          rosterCapacity > 0
+            ? Math.min(100, Math.round((rosterUsed * 100) / rosterCapacity))
+            : 0;
+        const isMember =
+          !!user && activeMembers.some((m) => m.userId === user.userId);
+        const roleTagClass = (role: string) =>
+          role === "ADMIN"
+            ? "pgRoleTag is-admin"
+            : role === "CAPTAIN"
+              ? "pgRoleTag is-captain"
+              : role === "MEMBER" || role === "GUEST"
+                ? "pgRoleTag is-muted"
+                : "pgRoleTag";
 
         return (
-          <section className="card stack">
+          <section className="card pgTeamCard" aria-label={t.name + " team profile"}>
+            {/* Full-bleed FotMob / Strava Club inspired Hero Masthead */}
             <header
-              className="teamMast between"
-              style={{
-                backgroundImage:
-                  "linear-gradient(90deg,#0b1522 30%,#0b152266),url(/" +
-                  (sports.data?.find((s) => s.id === t.sportFormatId)?.code ||
-                    "FOOTBALL") +
-                  ".webp)",
-              }}
+              className="pgTeamHero"
+              style={{ backgroundImage: `url(/${sportAsset}.webp)` }}
             >
-              <div className="row">
-                <Crest name={t.name} src={t.logoUrl} size={68} />
-                <div>
-                  <h2>{t.name}</h2>
-                  {t.tagline && (
-                    <p style={{ color: "#e5edf5", fontWeight: 700 }}>{t.tagline}</p>
+              <div className="pgTeamHeroInner">
+                <div className="pgTeamIdentity">
+                  <div className="pgTeamCrestFrame">
+                    <Crest name={t.name} src={t.logoUrl} size={76} />
+                  </div>
+                  <div style={{ minWidth: 0 }}>
+                    <div className="row" style={{ gap: 8, marginBottom: 6 }}>
+                      <span
+                        className={
+                          t.recruitmentOpen
+                            ? "pgHeroPill is-open"
+                            : "pgHeroPill"
+                        }
+                      >
+                        {t.recruitmentOpen ? "Recruiting" : "Roster closed"}
+                      </span>
+                      <span className="pgHeroPill">
+                        {sportCode.replace(/_/g, " ")}
+                      </span>
+                      {rank && (
+                        <span className="pgHeroPill">
+                          #{rank.rank} {rank.provisional ? "Provisional" : ""}
+                        </span>
+                      )}
+                      {rank && <Tier tier={rank.tier} />}
+                    </div>
+                    <h2 className="pgTeamTitle">{t.name}</h2>
+                    {t.tagline && (
+                      <p className="pgTeamTagline">{t.tagline}</p>
+                    )}
+                    <div className="pgTeamMeta">
+                      <span>{t.publicTeamId}</span>
+                      {t.homeGround && (
+                        <span className="row" style={{ gap: 4 }}>
+                          <Icon name="pin" size={14} />
+                          {t.homeGround}
+                        </span>
+                      )}
+                      {t.jerseyColor && (
+                        <span className="row" style={{ gap: 5 }}>
+                          {t.jerseyColor.startsWith("#") && (
+                            <span
+                              className="pgKitSwatch"
+                              style={{ background: t.jerseyColor }}
+                              aria-hidden
+                            />
+                          )}
+                          Kit {t.jerseyColor}
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                </div>
+
+                <div className="pgTeamHeroActions">
+                  {user && isMember && (
+                    <Link href="/messages" className="btn ghost-dark">
+                      <Icon name="chat" size={16} /> Squad chat
+                    </Link>
                   )}
-                  <small>
-                    {t.publicTeamId} · {t.eloRating} Elo
-                    {t.homeGround ? ` · ${t.homeGround}` : ""}
-                    {t.jerseyColor ? ` · Kit: ${t.jerseyColor}` : ""}
-                  </small>
-                </div>
-              </div>
-              {rank && (
-                <div className="row">
-                  #{rank.rank} {rank.provisional ? "provisional" : ""}
-                  <Tier tier={rank.tier} />
-                </div>
-              )}
-            </header>
-            <nav className="row workspaceNav" aria-label="Team workspace">
-              <a href="#stats">Statistics</a>
-              <a href="#roster">Roster</a>
-              <Link href="/challenges">Challenges</Link>
-              <Link href="/matches">Matches</Link>
-              <Link href="/messages">Squad chat</Link>
-            </nav>
-            <p>{t.bio || "No team bio yet."}</p>
-            <div className="metrics" id="stats">
-              {Object.entries({
-                "Verified games": t.stats.playedGames,
-                Wins: t.stats.wins,
-                Draws: t.stats.draws,
-                Losses: t.stats.losses,
-                "Admin losses": t.stats.adminLosses,
-              }).map(([k, v]) => (
-                <div key={k}>
-                  <small>{k}</small>
-                  <strong>{v}</strong>
-                </div>
-              ))}
-            </div>
-            <div className="two">
-              <section className="compact" id="roster">
-                <h3>
-                  Roster · {rosterUsed}/{rosterCapacity}
-                </h3>
-                {activeMembers.map((m) => (
-                  <Link
-                    className="between item"
-                    href={"/profile?id=" + m.userId}
-                    key={m.userId}
-                  >
-                    <span className="row" style={{ gap: 10 }}>
-                      <Crest name={m.displayName} src={m.avatarUrl} size={32} />
-                      <strong>{m.displayName}</strong>
-                    </span>
-                    <span className="rolePill">{ROLE_LABEL[m.role] || m.role}</span>
+                  <Link href="/contracts" className="btn ghost-dark">
+                    <Icon name="contract" size={16} /> Open contract
                   </Link>
-                ))}
-                {user &&
-                  t.recruitmentOpen &&
-                  !activeMembers.some((m) => m.userId === user.userId) && (
+                  {user && t.recruitmentOpen && !isMember && (
                     <button
-                      className="btn"
+                      type="button"
+                      className="btn lime"
                       disabled={a.busy}
                       onClick={() =>
                         a.run(async () => {
                           await send("/teams/" + id + "/applications", {});
-                          return "Application sent.";
+                          return "Application sent to team leadership.";
                         })
                       }
                     >
                       Apply to join
                     </button>
                   )}
-                {t.canManage && (
-                  <>
-                    <div className="row">
-                      <Link href="/matches" className="inline">
-                        Match centre →
+                  {t.canManage && (
+                    <button
+                      type="button"
+                      className="btn lime"
+                      onClick={() => {
+                        setTab("MANAGE");
+                        setSection("BRANDING");
+                      }}
+                    >
+                      <Icon name="settings" size={16} /> Manage
+                    </button>
+                  )}
+                </div>
+              </div>
+            </header>
+
+            {/* Hairline-divided Metric Strip (FACEIT / Sofascore style) */}
+            <div className="pgStatStrip" id="stats">
+              <div className="pgStatCell">
+                <small>Elo rating</small>
+                <strong>{t.eloRating}</strong>
+              </div>
+              <div className="pgStatCell">
+                <small>Verified games</small>
+                <strong>{t.stats.playedGames}</strong>
+              </div>
+              <div className="pgStatCell">
+                <small>Record (W–D–L)</small>
+                <span className="pgWdl">
+                  <span className="is-w">{t.stats.wins}</span>–
+                  <span className="is-d">{t.stats.draws}</span>–
+                  <span className="is-l">{t.stats.losses}</span>
+                </span>
+              </div>
+              <div className="pgStatCell">
+                <small>Win rate</small>
+                <strong>{decided > 0 ? `${winRate}%` : "—"}</strong>
+              </div>
+              <div className="pgStatCell">
+                <small>Roster cap</small>
+                <strong>
+                  {rosterUsed}/{rosterCapacity}
+                </strong>
+                <div className="pgCompletionBar" style={{ height: 5 }}>
+                  <div
+                    className="pgCompletionFill"
+                    style={{ width: `${capPct}%` }}
+                  />
+                </div>
+              </div>
+              <div className="pgStatCell">
+                <small>Admin losses</small>
+                <strong>{t.stats.adminLosses}</strong>
+              </div>
+            </div>
+
+            {/* Real Interactive Tab Bar */}
+            <div className="pgTeamTabs" role="tablist" aria-label="Team sections">
+              {(
+                [
+                  ["OVERVIEW", "Overview", null],
+                  ["ROSTER", "Roster", rosterUsed],
+                  ["MATCHES", "Matches", fixtures?.length || 0],
+                  ["GALLERY", "Gallery", null],
+                  ...(t.canManage
+                    ? ([["MANAGE", "Manage team", null]] as const)
+                    : []),
+                ] as const
+              ).map(([key, labelText, count]) => (
+                <button
+                  key={key}
+                  type="button"
+                  role="tab"
+                  className="pgTeamTab"
+                  aria-selected={tab === key}
+                  onClick={() => setTab(key)}
+                >
+                  {labelText}
+                  {count !== null && (
+                    <span className="pgTeamTabCount">{count}</span>
+                  )}
+                </button>
+              ))}
+            </div>
+
+            <div className="pgTeamBody">
+              <Feedback state={a} />
+
+              {tab === "OVERVIEW" && (
+                <div className="pgTeamOverviewGrid">
+                  <div className="stack">
+                    <div className="pgSubCard">
+                      <div className="pgSubCardHeader">
+                        <h3>About {t.name}</h3>
+                        <span className="rolePill">{planCode}</span>
+                      </div>
+                      <p style={{ margin: 0 }}>
+                        {t.bio ||
+                          "No team description yet. Team leadership can add squad culture, regular timings, and home ground details from Manage team."}
+                      </p>
+                      {t.canManage && !t.bio && (
+                        <button
+                          type="button"
+                          className="btn secondary"
+                          style={{ width: "fit-content" }}
+                          onClick={() => {
+                            setTab("MANAGE");
+                            setSection("BRANDING");
+                          }}
+                        >
+                          <Icon name="edit" size={15} /> Add team bio &amp; photo
+                        </button>
+                      )}
+                    </div>
+
+                    <div className="pgSubCard">
+                      <div className="pgSubCardHeader">
+                        <h3>Leadership ({leaders.length})</h3>
+                        <button
+                          type="button"
+                          className="inline"
+                          onClick={() => setTab("ROSTER")}
+                        >
+                          Full roster ({rosterUsed}) →
+                        </button>
+                      </div>
+                      <div className="pgRosterGrid">
+                        {leaders.map((m) => (
+                          <Link
+                            key={m.userId}
+                            href={"/profile?id=" + m.userId}
+                            className="pgMemberCard"
+                          >
+                            <div className="pgMemberMain">
+                              <Crest name={m.displayName} src={m.avatarUrl} size={36} />
+                              <div style={{ minWidth: 0 }}>
+                                <strong>{m.displayName}</strong>
+                                {m.isBetaBot && (
+                                  <span className="pgMemberMeta">
+                                    <span className="pgBotTag">Beta Bot User</span>
+                                  </span>
+                                )}
+                              </div>
+                            </div>
+                            <span className={roleTagClass(m.role)}>
+                              {ROLE_LABEL[m.role] || m.role}
+                            </span>
+                          </Link>
+                        ))}
+                      </div>
+                    </div>
+
+                    <div className="pgSubCard">
+                      <div className="pgSubCardHeader">
+                        <h3>Fixtures &amp; form</h3>
+                        <button
+                          type="button"
+                          className="inline"
+                          onClick={() => setTab("MATCHES")}
+                        >
+                          View all →
+                        </button>
+                      </div>
+                      {fixtures?.length ? (
+                        fixtures.slice(0, 4).map((f) => (
+                          <Link
+                            href={"/matches?id=" + f.id}
+                            key={f.id}
+                            className="pgFixtureRow"
+                          >
+                            <div>
+                              <strong>
+                                {f.homeTeamName}{" "}
+                                {f.status === "VERIFIED"
+                                  ? `${f.homeScore}–${f.awayScore}`
+                                  : "vs"}{" "}
+                                {f.awayTeamName}
+                              </strong>
+                              <small style={{ display: "block" }}>
+                                {formatIst(f.startAt)}
+                              </small>
+                            </div>
+                            <Status value={f.status} />
+                          </Link>
+                        ))
+                      ) : (
+                        <div className="pgEmptyAction">
+                          <Icon name="calendar" size={24} />
+                          <strong>
+                            {user
+                              ? "No fixtures scheduled yet"
+                              : "Sign in to view team fixtures"}
+                          </strong>
+                          <small className="muted">
+                            {user
+                              ? "Publish an open contract or challenge a nearby team to book your next match."
+                              : "Verified schedules and results are visible to signed-in players."}
+                          </small>
+                          {user && (
+                            <div className="row" style={{ gap: 8, marginTop: 4 }}>
+                              <Link href="/contracts" className="btn lime">
+                                Create contract
+                              </Link>
+                              <Link href="/challenges" className="btn secondary">
+                                Browse challenges
+                              </Link>
+                            </div>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+
+                  <aside className="stack">
+                    <div className="pgSubCard">
+                      <div className="pgSubCardHeader">
+                        <h3>Matchday hub</h3>
+                      </div>
+                      <div className="pgQuickActionGrid">
+                        <Link href="/matches" className="pgQuickTile">
+                          <Icon name="matchCompleted" size={18} />
+                          Match centre
+                        </Link>
+                        <Link href="/messages" className="pgQuickTile">
+                          <Icon name="chat" size={18} />
+                          Squad chat
+                        </Link>
+                        <Link href="/contracts" className="pgQuickTile">
+                          <Icon name="contract" size={18} />
+                          Contracts
+                        </Link>
+                        <Link href="/challenges" className="pgQuickTile">
+                          <Icon name="bolt" size={18} />
+                          Challenges
+                        </Link>
+                      </div>
+                    </div>
+
+                    <div className="pgSubCard">
+                      <div className="pgSubCardHeader">
+                        <h3>Achievements</h3>
+                      </div>
+                      <Result
+                        load={badges}
+                        empty={
+                          badges.data?.length === 0 ? "No badges yet." : undefined
+                        }
+                      >
+                        {(list) =>
+                          list.length ? (
+                            <div className="flow" style={{ gap: 10 }}>
+                              {list.map((b) => (
+                                <div
+                                  className="pgMemberCard"
+                                  key={b.badgeCode + b.awardedAt}
+                                >
+                                  <div>
+                                    <strong>{b.reason}</strong>
+                                    <small style={{ display: "block" }}>
+                                      {formatIst(b.awardedAt)}
+                                    </small>
+                                  </div>
+                                  <Icon name="medal" size={18} />
+                                </div>
+                              ))}
+                            </div>
+                          ) : (
+                            <div className="pgEmptyAction">
+                              <Icon name="medal" size={24} />
+                              <strong>First emblem ahead</strong>
+                              <small className="muted">
+                                Play 4 verified games in 30 days to earn Active Team.
+                              </small>
+                            </div>
+                          )
+                        }
+                      </Result>
+                    </div>
+
+                    <div className="pgSubCard">
+                      <div className="pgSubCardHeader">
+                        <h3>Team gallery</h3>
+                        <button
+                          type="button"
+                          className="inline"
+                          onClick={() => setTab("GALLERY")}
+                        >
+                          Open →
+                        </button>
+                      </div>
+                      <Gallery team={t.id} />
+                    </div>
+                  </aside>
+                </div>
+              )}
+
+              {tab === "ROSTER" && (
+                <div className="stack" id="roster">
+                  <div className="pgSubCardHeader">
+                    <div>
+                      <h3 style={{ margin: 0 }}>
+                        Active squad · {rosterUsed}/{rosterCapacity}
+                      </h3>
+                      <small className="muted">
+                        Co-admins: {coAdminCount}/2 · Captains: {captainCount}/2 · Plan:{" "}
+                        <strong>{planCode}</strong>
+                      </small>
+                    </div>
+                    {t.canManage && (
+                      <button
+                        type="button"
+                        className="btn secondary"
+                        onClick={() => {
+                          setTab("MANAGE");
+                          setSection("LEADERSHIP");
+                        }}
+                      >
+                        <Icon name="users" size={15} /> Manage roles
+                      </button>
+                    )}
+                  </div>
+                  <div className="pgRosterGrid">
+                    {activeMembers.map((m) => (
+                      <Link
+                        className="pgMemberCard"
+                        href={"/profile?id=" + m.userId}
+                        key={m.userId}
+                      >
+                        <span className="pgMemberMain">
+                          <Crest name={m.displayName} src={m.avatarUrl} size={40} />
+                          <span style={{ minWidth: 0 }}>
+                            <strong>{m.displayName}</strong>
+                            <span className="pgMemberMeta">
+                              <span>{m.permanent ? "Permanent" : "Guest"}</span>
+                              {m.isBetaBot && (
+                                <span className="pgBotTag">Beta Bot User</span>
+                              )}
+                            </span>
+                          </span>
+                        </span>
+                        <span className={roleTagClass(m.role)}>
+                          {ROLE_LABEL[m.role] || m.role}
+                        </span>
                       </Link>
-                      <Link href="/messages" className="inline">
-                        Team conversations →
+                    ))}
+                  </div>
+                  {rosterUsed < 5 && (
+                    <div className="pgEmptyAction">
+                      <Icon name="users" size={24} />
+                      <strong>Build out your squad</strong>
+                      <small className="muted">
+                        Invite local players or publish recruitment details so athletes nearby can apply.
+                      </small>
+                      <div className="row" style={{ gap: 8 }}>
+                        <Link href="/find" className="btn secondary">
+                          Discover players
+                        </Link>
+                        {t.canManage && (
+                          <button
+                            type="button"
+                            className="btn lime"
+                            onClick={() => {
+                              setTab("MANAGE");
+                              setSection("RECRUITMENT");
+                            }}
+                          >
+                            Recruitment settings
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {tab === "MATCHES" && (
+                <div className="stack">
+                  <div className="pgSubCardHeader">
+                    <h3 style={{ margin: 0 }}>All fixtures &amp; results</h3>
+                    <div className="row" style={{ gap: 8 }}>
+                      <Link href="/matches" className="btn secondary">
+                        Match centre
+                      </Link>
+                      <Link href="/contracts" className="btn lime">
+                        Open contracts
                       </Link>
                     </div>
-                    <details className="inset">
-                      <summary>Edit team profile &amp; photo</summary>
-                      <div className="flow">
-                        <div className="row">
-                          <Crest name={t.name} src={t.logoUrl} size={56} />
+                  </div>
+                  {fixtures?.length ? (
+                    fixtures.map((f) => (
+                      <Link
+                        href={"/matches?id=" + f.id}
+                        key={f.id}
+                        className="pgFixtureRow"
+                      >
+                        <div>
+                          <strong>
+                            {f.homeTeamName}{" "}
+                            {f.status === "VERIFIED"
+                              ? `${f.homeScore}–${f.awayScore}`
+                              : "vs"}{" "}
+                            {f.awayTeamName}
+                          </strong>
+                          <small style={{ display: "block" }}>
+                            {formatIst(f.startAt)}
+                          </small>
+                        </div>
+                        <Status value={f.status} />
+                      </Link>
+                    ))
+                  ) : (
+                    <div className="pgEmptyAction">
+                      <Icon name="calendar" size={26} />
+                      <strong>
+                        {user
+                          ? "No fixtures yet for " + t.name
+                          : "Sign in to view fixtures"}
+                      </strong>
+                      <small className="muted">
+                        Start a friendly or competitive fixture through Open Contracts or Challenges.
+                      </small>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {tab === "GALLERY" && (
+                <div className="stack">
+                  <h3 style={{ margin: 0 }}>Team photo gallery</h3>
+                  <Gallery team={t.id} />
+                </div>
+              )}
+
+              {tab === "MANAGE" && t.canManage && (
+                <div className="pgManageLayout">
+                  <nav className="pgManageRail" aria-label="Team management sections">
+                    <button
+                      type="button"
+                      className="pgManageBtn"
+                      aria-pressed={section === "BRANDING"}
+                      onClick={() => setSection("BRANDING")}
+                    >
+                      <Icon name="edit" size={16} /> Profile &amp; branding
+                    </button>
+                    <button
+                      type="button"
+                      className="pgManageBtn"
+                      aria-pressed={section === "RECRUITMENT"}
+                      onClick={() => setSection("RECRUITMENT")}
+                    >
+                      <Icon name="users" size={16} /> Requests &amp; recruiting
+                    </button>
+                    {isAdmin && (
+                      <button
+                        type="button"
+                        className="pgManageBtn"
+                        aria-pressed={section === "LEADERSHIP"}
+                        onClick={() => setSection("LEADERSHIP")}
+                      >
+                        <Icon name="verify" size={16} /> Leadership roles
+                      </button>
+                    )}
+                    {!t.clubId && isAdmin && (
+                      <button
+                        type="button"
+                        className="pgManageBtn"
+                        aria-pressed={section === "PLAN"}
+                        onClick={() => setSection("PLAN")}
+                      >
+                        <Icon name="medal" size={16} /> Roster plan ({planCode})
+                      </button>
+                    )}
+                  </nav>
+
+                  <div>
+                    {section === "BRANDING" && (
+                      <div className="pgSubCard">
+                        <div className="pgSubCardHeader">
+                          <h3>Profile &amp; branding</h3>
+                          <small className="muted">
+                            Admin, Co-admins &amp; Captains only
+                          </small>
+                        </div>
+                        <div className="row" style={{ gap: 16 }}>
+                          <Crest name={t.name} src={t.logoUrl} size={64} />
                           <div className="compact">
                             <input
                               ref={logoInput}
@@ -482,7 +989,7 @@ function Profile({ id, plans }: { id: string; plans: Plan[] }) {
                             />
                             <div className="row">
                               <label htmlFor={"team-logo-" + id} className="attachBtn">
-                                <Icon name="image" size={16} /> Upload team photo
+                                <Icon name="image" size={16} /> Upload team logo
                               </label>
                               {t.logoUrl && (
                                 <button
@@ -503,7 +1010,7 @@ function Profile({ id, plans }: { id: string; plans: Plan[] }) {
                                 </button>
                               )}
                             </div>
-                            <small>Editable only by Admin, Co-admins &amp; Captains.</small>
+                            <small>EXIF-stripped and compressed server-side.</small>
                           </div>
                         </div>
                         <form
@@ -528,19 +1035,21 @@ function Profile({ id, plans }: { id: string; plans: Plan[] }) {
                             });
                           }}
                         >
-                          <label>
-                            Team name
-                            <input name="name" required maxLength={140} defaultValue={t.name} />
-                          </label>
-                          <label>
-                            Tagline
-                            <input
-                              name="tagline"
-                              maxLength={140}
-                              defaultValue={t.tagline || ""}
-                              placeholder="e.g. Fast passing, clean play"
-                            />
-                          </label>
+                          <div className="two">
+                            <label>
+                              Team name
+                              <input name="name" required maxLength={140} defaultValue={t.name} />
+                            </label>
+                            <label>
+                              Tagline
+                              <input
+                                name="tagline"
+                                maxLength={140}
+                                defaultValue={t.tagline || ""}
+                                placeholder="e.g. Fast passing, clean play"
+                              />
+                            </label>
+                          </div>
                           <label>
                             Bio
                             <textarea
@@ -571,29 +1080,105 @@ function Profile({ id, plans }: { id: string; plans: Plan[] }) {
                               />
                             </label>
                           </div>
-                          <button className="btn lime" disabled={a.busy}>
-                            Save team profile
+                          <button
+                            className="btn lime"
+                            disabled={a.busy}
+                            style={{ width: "fit-content" }}
+                          >
+                            Save changes
                           </button>
                         </form>
                       </div>
-                    </details>
-                    <Applications id={id} refresh={info.reload} />
-                    {isAdmin && (
-                      <details className="inset">
-                        <summary>Team leadership (Admin only)</summary>
-                        <div className="flow">
-                          <small>
-                            Co-admins: <strong>{coAdminCount}/2</strong> · Captains:{" "}
-                            <strong>{captainCount}/2</strong>. Co-admins and Captains can edit team
-                            profile, squad chat options, lineups, and send official messages.
-                          </small>
-                          {activeMembers
+                    )}
+
+                    {section === "RECRUITMENT" && (
+                      <div className="stack">
+                        <div className="pgRecruitBanner">
+                          <div>
+                            <strong>
+                              Recruitment is{" "}
+                              {t.recruitmentOpen ? "OPEN" : "CLOSED"}
+                            </strong>
+                            <small style={{ display: "block" }}>
+                              {t.recruitmentOpen
+                                ? "Local players can discover and apply to join your squad."
+                                : "New applications are paused while recruitment is closed."}
+                            </small>
+                          </div>
+                          <button
+                            type="button"
+                            className={t.recruitmentOpen ? "btn secondary" : "btn lime"}
+                            disabled={a.busy}
+                            onClick={() =>
+                              a.run(async () => {
+                                await send(
+                                  "/teams/" + id,
+                                  { recruitmentOpen: !t.recruitmentOpen },
+                                  "PUT",
+                                );
+                                info.reload();
+                                return t.recruitmentOpen
+                                  ? "Recruitment closed."
+                                  : "Recruitment opened.";
+                              })
+                            }
+                          >
+                            {t.recruitmentOpen
+                              ? "Close recruitment"
+                              : "Open recruitment"}
+                          </button>
+                        </div>
+                        <Applications id={id} refresh={info.reload} plain />
+                      </div>
+                    )}
+
+                    {section === "LEADERSHIP" && isAdmin && (
+                      <div className="pgSubCard">
+                        <div className="pgSubCardHeader">
+                          <h3>Team leadership</h3>
+                          <small className="muted">Admin only</small>
+                        </div>
+                        <div className="pgLeaderMeters">
+                          <div className="pgRecruitBanner">
+                            <span>
+                              <strong>Co-admins</strong>
+                              <small style={{ display: "block" }}>
+                                Edit profile, chat &amp; lineups
+                              </small>
+                            </span>
+                            <strong>{coAdminCount}/2</strong>
+                          </div>
+                          <div className="pgRecruitBanner">
+                            <span>
+                              <strong>Captains</strong>
+                              <small style={{ display: "block" }}>
+                                Official messaging &amp; matchday
+                              </small>
+                            </span>
+                            <strong>{captainCount}/2</strong>
+                          </div>
+                        </div>
+                        {activeMembers.filter(
+                          (m) => m.permanent && m.role !== "ADMIN",
+                        ).length === 0 ? (
+                          <div className="pgEmptyAction">
+                            <Icon name="users" size={24} />
+                            <strong>Add teammates first</strong>
+                            <small className="muted">
+                              Once permanent members join {t.name}, you can appoint up to 2 Co-admins and 2 Captains here.
+                            </small>
+                          </div>
+                        ) : (
+                          activeMembers
                             .filter((m) => m.permanent && m.role !== "ADMIN")
                             .map((m) => (
-                              <div className="between item" key={m.userId}>
-                                <div>
-                                  <strong>{m.displayName}</strong>
-                                  <small>{ROLE_LABEL[m.role] || m.role}</small>
+                              <div className="pgLeaderRow" key={m.userId}>
+                                <div className="pgMemberMain">
+                                  <Crest name={m.displayName} src={m.avatarUrl} size={36} />
+                                  <div>
+                                    <strong>{m.displayName}</strong>
+                                    <small>{ROLE_LABEL[m.role] || m.role}</small>
+                                  </div>
                                 </div>
                                 <div className="row" style={{ gap: 6 }}>
                                   <button
@@ -663,93 +1248,74 @@ function Profile({ id, plans }: { id: string; plans: Plan[] }) {
                                   </button>
                                 </div>
                               </div>
-                            ))}
-                        </div>
-                      </details>
+                            ))
+                        )}
+                      </div>
                     )}
-                    <button
-                      className="btn secondary"
-                      disabled={a.busy}
-                      onClick={() =>
-                        a.run(async () => {
-                          await send(
-                            "/teams/" + id,
-                            { recruitmentOpen: !t.recruitmentOpen },
-                            "PUT",
-                          );
-                          info.reload();
-                        })
-                      }
-                    >
-                      {t.recruitmentOpen ? "Close" : "Open"} recruitment
-                    </button>
-                    {!t.clubId && isAdmin && (
-                      <details>
-                        <summary>{planCode} · Change test plan</summary>
-                        <div className="row">
-                          {plans
+
+                    {section === "PLAN" && !t.clubId && isAdmin && (
+                      <div className="pgSubCard">
+                        <div className="pgSubCardHeader">
+                          <h3>Roster plan</h3>
+                          <small className="muted">
+                            Test mode · No charges or ranking impact
+                          </small>
+                        </div>
+                        <div className="pgPlanGrid">
+                          {[...plans]
                             .filter((p) => !p.clubPlan)
-                            .map((p) => (
-                              <button
-                                key={p.code}
-                                className="btn"
-                                disabled={a.busy}
-                                onClick={() =>
-                                  a.run(async () => {
-                                    await send(
-                                      "/subscriptions/teams/" + id + "/change",
-                                      { planCode: p.code, note: "Test mode" },
-                                    );
-                                    info.reload();
-                                    return "Plan updated without charge.";
-                                  })
-                                }
-                              >
-                                {p.name}
-                              </button>
-                            ))}
+                            .sort((a, b) => a.monthlyPricePaise - b.monthlyPricePaise)
+                            .map((p) => {
+                              const current = p.code === planCode;
+                              return (
+                                <div
+                                  key={p.code}
+                                  className={`pgPlanCard ${current ? "is-current" : ""}`}
+                                >
+                                  <div className="between">
+                                    <strong>{p.name}</strong>
+                                    {current && (
+                                      <span className="pgRoleTag">Active</span>
+                                    )}
+                                  </div>
+                                  <div className="pgPlanPrice">
+                                    <strong>{formatInr(p.monthlyPricePaise)}</strong>
+                                    <span>/mo</span>
+                                  </div>
+                                  <small className="muted">
+                                    Up to {p.rosterCapacity} permanent players
+                                  </small>
+                                  <button
+                                    type="button"
+                                    className={current ? "btn secondary" : "btn lime"}
+                                    disabled={a.busy || current}
+                                    onClick={() =>
+                                      a.run(async () => {
+                                        await send(
+                                          "/subscriptions/teams/" +
+                                            id +
+                                            "/change",
+                                          {
+                                            planCode: p.code,
+                                            note: "Test mode",
+                                          },
+                                        );
+                                        info.reload();
+                                        return "Plan updated without charge.";
+                                      })
+                                    }
+                                  >
+                                    {current ? "Current plan" : "Select " + p.name}
+                                  </button>
+                                </div>
+                              );
+                            })}
                         </div>
-                      </details>
+                      </div>
                     )}
-                  </>
-                )}
-                <Feedback state={a} />
-              </section>
-              <section className="flow">
-                <h3>Fixtures &amp; form</h3>
-                {fixtures?.length ? (
-                  fixtures.slice(0, 6).map((f) => (
-                    <Link href={"/matches?id=" + f.id} key={f.id}>
-                      {f.homeTeamName}{" "}
-                      {f.status === "VERIFIED"
-                        ? f.homeScore + " – " + f.awayScore
-                        : "vs"}{" "}
-                      {f.awayTeamName}
-                      <small>
-                        {formatIst(f.startAt)} · {f.status}
-                      </small>
-                    </Link>
-                  ))
-                ) : (
-                  <small>
-                    {user ? "No fixtures listed." : "Sign in to see fixtures."}
-                  </small>
-                )}
-                <Gallery team={t.id} />
-                <h3>Achievements</h3>
-                <Result load={badges} empty="No badges awarded yet.">
-                  {(list) =>
-                    list.map((b) => (
-                      <p key={b.badgeCode + b.awardedAt}>
-                        {b.reason} · {formatIst(b.awardedAt)}
-                      </p>
-                    ))
-                  }
-                </Result>
-                <Link className="inline" href="/messages">
-                  Team conversations →
-                </Link>
-              </section>
+                  </div>
+                </div>
+              )}
             </div>
           </section>
         );

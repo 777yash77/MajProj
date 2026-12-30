@@ -192,7 +192,7 @@ public class MessagingController {
         }
         if ("PLAYER_DM".equals(kind)) {
             if (req.targetUserId() == null) throw ApiException.badRequest("TARGET_REQUIRED", "targetUserId required");
-            if (me.userId().equals(req.targetUserId()) || jdbc.queryForList("SELECT user_id FROM player_profiles WHERE user_id=? AND NOT allow_direct_chat",req.targetUserId()).size()>0)
+            if (me.userId().equals(req.targetUserId()) || jdbc.queryForList("SELECT user_id FROM player_profiles WHERE user_id=? AND (NOT allow_direct_chat OR profile_visibility='PRIVATE')",req.targetUserId()).size()>0)
                 throw ApiException.forbidden("DM_UNAVAILABLE","Direct messaging unavailable.");
             if (blockRepo.existsBlockBetween(me.userId(), req.targetUserId())) {
                 throw ApiException.forbidden("USER_BLOCKED", "Messaging unavailable due to block settings");

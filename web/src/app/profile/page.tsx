@@ -1,12 +1,12 @@
 "use client";
-import { Suspense, useRef, useState } from "react";
+import { Suspense, useEffect, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { useAuth } from "@/lib/auth";
-import { apiFetch, formatIst } from "@/lib/api";
+import { apiFetch, apiResponse, formatIst } from "@/lib/api";
 import { useData, useAction, fields, send, resolveMedia, label } from "@/lib/data";
-import { Crest, Heading, Feedback, Result, Status, Icon, RankEmblem } from "@/components/ui";
-import { preparePhoto } from "@/components/SportPhoto";
+import { Crest, Heading, Feedback, Result, Status, Icon } from "@/components/ui";
+import { preparePhoto, SportPhoto } from "@/components/SportPhoto";
 
 const PROFILE_THEMES = ["CLASSIC", "STADIUM", "MIDNIGHT", "MINIMAL", "COMPETITIVE", "COMMUNITY"] as const;
 const ACCENT_PRESETS = [
@@ -45,6 +45,8 @@ type Player = {
   profileLayout?: string;
   featuredTeamId?: string | null;
   pinnedPostId?: string | null;
+  isBetaBot?: boolean;
+  accountOrigin?: string;
   activeTeams: string[];
   stats?: {
     appearances: number;
@@ -58,7 +60,10 @@ type Player = {
 
 type Overview = {
   privateProfile: boolean;
-  posts: { id: string; body: string; sportCode: string; postType: string; createdAt: string }[];
+  sports: { name: string; appearances: number }[];
+  memberships: { teamName: string; clubName?: string; role: string; status: string; joinedAt: string; leftAt?: string }[];
+  achievements: { code: string; title: string; claimedAt: string }[];
+  posts: { photoDescription?: string; id: string; body: string; sportCode: string; postType: string; createdAt: string }[];
   matches: { id: string; fixtureRef: string; homeTeamName: string; awayTeamName: string; homeScore: number; awayScore: number; status: string; startAt: string }[];
   followers: number;
   followingCount: number;
@@ -96,6 +101,24 @@ export default function Profile() {
   );
 }
 
+function usePrivatePhoto(path?: string | null) {
+  const [photo, setPhoto] = useState<{ path: string; url: string }>();
+  useEffect(() => {
+    if (!path?.startsWith("/api/v1/players/")) return;
+    const controller = new AbortController();
+    let url = "";
+    apiResponse(path.slice(7), { signal: controller.signal }).then(async response => {
+      if (!response.ok) return;
+      const blob = await response.blob();
+      if (controller.signal.aborted) return;
+      url = URL.createObjectURL(blob);
+      setPhoto({ path, url });
+    }).catch(() => { /* The crest falls back to initials. */ });
+    return () => { controller.abort(); if (url) URL.revokeObjectURL(url); };
+  }, [path]);
+  return path && photo?.path === path ? photo.url : "";
+}
+
 function PlayerView() {
   const { user } = useAuth();
   const params = useSearchParams();
@@ -103,7 +126,7 @@ function PlayerView() {
   const isSelf = !!id && id === user?.userId;
   const requestedTab = params.get("tab");
   const focusField = params.get("focus");
-  const p = useData<Player>(id ? "/players/" + encodeURIComponent(id) : null);
+  const p = useData<Player>(id ? "/players/" + encodeURIComponent(id) : null, true);
   const ov = useData<Overview>(id ? "/players/" + encodeURIComponent(id) + "/overview" : null);
   const comp = useData<CompletionStatus>(isSelf ? "/rewards/profile-completion" : null);
   const a = useAction();
@@ -118,20 +141,15 @@ function PlayerView() {
   const photoInput = useRef<HTMLInputElement>(null);
   const coverInput = useRef<HTMLInputElement>(null);
 
-  function completion(v: Player) {
-    if (comp.data) return comp.data.percentage;
-    const checks = [
-      !!v.displayName,
-      !!v.username,
-      !!v.avatarUrl,
-      !!v.coverUrl,
-      !!v.bio,
-      !!v.sportsCsv,
-      !!v.positionsCsv,
-      !!v.availabilityNote,
-    ];
-    return Math.round((checks.filter(Boolean).length / checks.length) * 100);
-  }
+  const restricted = p.data?.profileVisibility !== "PUBLIC";
+  const privateCover = usePrivatePhoto(restricted ? p.data?.coverUrl : null);
+  const privateAvatar = usePrivatePhoto(restricted ? p.data?.avatarUrl : null);
+  useEffect(() => {
+    if (!dirty) return;
+    const warn = (event: BeforeUnloadEvent) => { event.preventDefault(); event.returnValue = ""; };
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [dirty]);
 
   return (
     <>
@@ -163,8 +181,11 @@ function PlayerView() {
       <Feedback state={a} />
       <Result load={p}>
         {(v) => {
-          const pct = completion(v);
-          const safeCover = resolveMedia(v.coverUrl);
+          const pct = comp.data?.percentage;
+          const safeCover = restricted ? privateCover : resolveMedia(v.coverUrl);
+          const avatar = (size: number) => privateAvatar
+            ? <img alt="" className="privatePortrait" width={size} height={size} src={privateAvatar} />
+            : <Crest name={v.displayName} src={restricted ? undefined : v.avatarUrl} size={size} />;
           const activeTheme = previewTheme || v.profileTheme || "CLASSIC";
           const activeAccent = previewAccent || v.accentPreset || "PITCH_GREEN";
           const activeLayout = previewLayout || v.profileLayout || "BALANCED";
@@ -214,7 +235,7 @@ function PlayerView() {
                 <div className="pad flow">
                   <div className="between">
                     <div className="row">
-                      <Crest name={v.displayName} src={v.avatarUrl} size={76} />
+                      {avatar(76)}
                       <div>
                         <h2>{v.displayName}</h2>
                         <small>
@@ -224,6 +245,7 @@ function PlayerView() {
                           {v.preferredHandFoot ? ` · ${v.preferredHandFoot}` : ""}
                         </small>
                         <div className="row" style={{ gap: 6, marginTop: 6 }}>
+                          {v.isBetaBot && <span className="rolePill">Beta Bot User</span>}
                           {v.lookingForTeam && <span className="rolePill">Looking for team</span>}
                           {v.availableAsGuest && <span className="rolePill">Available as guest</span>}
                           {v.tempAvailability && <Status value={v.tempAvailability} />}
@@ -261,7 +283,7 @@ function PlayerView() {
                       )}
                     </div>
                   </div>
-                  {isSelf && pct < 100 && !dismissedCard && (
+                  {isSelf && pct !== undefined && pct < 100 && !dismissedCard && (
                     <div className="item compact flow" role="region" aria-label="Profile completion">
                       <div className="between">
                         <div>
@@ -376,12 +398,15 @@ function PlayerView() {
 
               {tab === "POSTS" && (
                 <section className="card flow">
-                  <h3>Posts</h3>
+                  <h3>Posts &amp; highlights</h3>
+                  {ov.error && <p role="alert">{ov.error}</p>}
                   {ov.data?.posts?.length ? (
                     ov.data.posts.map((post) => (
                       <article key={post.id} className="item compact">
                         <small>{label(post.sportCode || "GENERAL")} · {label(post.postType)} · {formatIst(post.createdAt)}</small>
+                        {v.pinnedPostId === post.id && <strong className="rolePill">Pinned</strong>}
                         <p>{post.body}</p>
+                        {post.photoDescription && <SportPhoto id={post.id} description={post.photoDescription} />}
                       </article>
                     ))
                   ) : (
@@ -403,7 +428,16 @@ function PlayerView() {
 
               {tab === "HISTORY" && (
                 <section className="card flow">
+                  {isSelf && !!ov.data?.memberships?.length && <>
+                    <h3>Membership history</h3>
+                    {ov.data.memberships.map((team,i) => <div className="item compact" key={i}>
+                      <strong>{team.teamName}{team.clubName && " · " + team.clubName}</strong>
+                      <p>{label(team.role)} · {label(team.status)}</p>
+                      <small>{formatIst(team.joinedAt)}{team.leftAt && " – " + formatIst(team.leftAt)}</small>
+                    </div>)}
+                  </>}
                   <h3>Verified match history</h3>
+                  <div className="row">{ov.data?.sports?.map(s => <span key={s.name} className="rolePill">{s.name} · {s.appearances}</span>)}</div>
                   {ov.data?.matches?.length ? (
                     ov.data.matches.map((m) => (
                       <Link key={m.id} href={"/matches?id=" + m.id} className="between item">
@@ -417,26 +451,19 @@ function PlayerView() {
                       </Link>
                     ))
                   ) : (
-                    <p className="muted">Verified match participation appears here after check-in.</p>
+                    <p className="muted">Games appear here after both sides agree who played and the result is verified.</p>
                   )}
                 </section>
               )}
 
               {tab === "ACHIEVEMENTS" && (
                 <section className="card flow">
-                  <h3>Earned emblems &amp; milestones</h3>
-                  <small>Badges come strictly from verified PlayGrid activity — never manually edited.</small>
-                  <div className="row">
-                    {(v.stats?.appearances || 0) >= 1 && <RankEmblem tier="RELIABLE_OPPONENT" />}
-                    {(v.stats?.wins || 0) >= 3 && <RankEmblem tier="RISING_TEAM" />}
-                    {(v.stats?.appearances || 0) >= 5 && <RankEmblem tier="SILVER" />}
-                    {(v.stats?.appearances || 0) >= 10 && <RankEmblem tier="GOLD" />}
-                    {(ov.data?.posts?.length || 0) >= 1 && <RankEmblem tier="COMMUNITY_CONTRIBUTOR" />}
-                    {pct === 100 && <RankEmblem tier="FAIR_PLAY" />}
-                  </div>
-                  {(v.stats?.appearances || 0) === 0 && (ov.data?.posts?.length || 0) === 0 && (
-                    <p className="muted">Complete a verified match or publish a community post to unlock your first emblem.</p>
-                  )}
+                  <h3>Earned milestones</h3>
+                  {ov.data?.achievements?.map(item => <div key={item.code} className="between item compact">
+                    <strong>{item.title}</strong><small>{formatIst(item.claimedAt)}</small>
+                  </div>)}
+                  {ov.data && !ov.data.achievements?.length && <p className="muted">{isSelf ? "Join a team, share a post or complete a verified match to earn a milestone." : "No milestones shared yet."}</p>}
+                  {isSelf && <Link className="inline" href="/rewards">View reward history →</Link>}
                 </section>
               )}
 
@@ -447,7 +474,7 @@ function PlayerView() {
                     {dirty && <span className="rolePill">Unsaved changes</span>}
                   </div>
                   <div className="row">
-                    <Crest name={v.displayName} src={v.avatarUrl} size={64} />
+                    {avatar(64)}
                     <div className="compact">
                       <input
                         ref={photoInput}
@@ -482,6 +509,7 @@ function PlayerView() {
                               a.run(async () => {
                                 await apiFetch("/me/profile/photo", { method: "DELETE" });
                                 p.reload();
+                                comp.reload();
                                 return "Profile photo removed.";
                               })
                             }
@@ -533,6 +561,7 @@ function PlayerView() {
                         setPreviewLayout(null);
                         p.reload();
                         comp.reload();
+                        ov.reload();
                         setTab("OVERVIEW");
                         return "Profile appearance and settings saved.";
                       });
